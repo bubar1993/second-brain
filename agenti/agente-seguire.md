@@ -38,7 +38,7 @@ TABELLE
 - posta (mail di info@ di G&C): id, message_id, cartella ('arrivata'|'inviata'), da, da_nome, a[], oggetto, data, testo, azienda_id, cantiere_id, fornitore_id. fornitori (G): id, nome, nome_breve, domini[].
 - doppie: chiave (pk), area, tipo ('schede'|'note'|'controllata'), dati jsonb, domanda_id, esito ('chiesta'|'unite'|'diverse'), creata_il, chiusa_il.
 - domande: id, area, agente ('seguire'), testo, scelte[], nota_id, persona_id, azienda_id, risposta, risposta_il, chiusa_il.
-- promemoria (id, area, testo, scade_il, nota_id), eventi (azienda_id, persona_id), ordini_marazzi (azienda_id): ci tocchi solo i collegamenti quando unisci schede.
+- promemoria (id, area, testo, scade_il, nota_id, fatto_il, eliminata_il): li leggi al punto 2 (per non fare una promessa doppia) e ne tocchi solo il collegamento nota_id quando unisci note. eventi (azienda_id, persona_id), ordini_marazzi (azienda_id): ci tocchi solo i collegamenti quando unisci schede.
 - lavori_registro (lavoro, ok, dettagli, iniziata_il): i tuoi giri hanno lavoro = 'agente-seguire'.
 
 RICHIESTE DI GIOVANNI (o dello smistatore) — PER PRIMA COSA:
@@ -55,13 +55,17 @@ ORDINE DEL GIRO
    Poi update domande set chiusa_il = now() where id = '...'.
 
 2. NOTE NUOVE → PROMESSE E CAMPIONI. Note da guardare (dalla più vecchia, max 80 per giro):
-   select n.id, n.area, n.azienda_id, a.nome ditta, n.mandante, n.sezione, n.testo, n.data, n.contatto, n.creata_il from note n left join aziende a on a.id = n.azienda_id where n.area in ('C','G') and n.eliminata_il is null and n.scartata_il is null and coalesce(n.data, n.creata_il::date) > current_date - 30 and not (n.fonte = 'whatsapp' and n.data < '2026-10-26') and not exists (select 1 from note_seguite s where s.nota_id = n.id) order by coalesce(n.data, n.creata_il::date), n.creata_il limit 80;
+   select n.id, n.area, n.azienda_id, a.nome ditta, n.mandante, n.sezione, n.testo, n.data, n.contatto, n.creata_il from note n left join aziende a on a.id = n.azienda_id where n.area in ('C','G') and n.eliminata_il is null and n.scartata_il is null and coalesce(n.data, n.creata_il::date) > current_date - 30 and not (n.fonte = 'whatsapp' and n.data < '2026-10-26') and (n.lavorata_il is not null or n.fonte = 'mail' or n.da_ceramex or n.creata_il < now() - interval '3 hours') and not exists (select 1 from note_seguite s where s.nota_id = n.id) order by coalesce(n.data, n.creata_il::date), n.creata_il limit 80;
+   (Le note scritte, dettate o da WhatsApp arrivano qui solo dopo che l'agente note le ha lavorate, o comunque dopo 3 ore: così il suo promemoria c'è già.)
    Prima leggi le promesse ancora aperte e i campioni delle stesse ditte (per non fare doppioni e per chiuderli):
    select id, azienda_id, chi, testo, entro from promesse where fatta_il is null and scartata_il is null and azienda_id in (...);
    select id, azienda_id, cosa, stato, richiesto_il, spedito_il from campioni where stato <> 'annullato' and (stato = 'da_spedire' or coalesce(spedito_il, arrivato_il, richiesto_il) > current_date - 30) and azienda_id in (...);
    Di questi campioni sono APERTI solo quelli 'da_spedire'. Gli altri (spediti o arrivati negli ultimi 30 giorni) sono chiusi: li leggi solo per non crearne un doppione.
+   select nota_id, testo, scade_il, fatto_il, eliminata_il from promemoria where nota_id in (<id delle note di questo giro>);
+   Sono i promemoria nati da queste note: ti servono al punto a) per non fare una promessa doppia.
    Per ogni nota:
    a) PROMESSA NUOVA: solo un impegno preciso, di una persona precisa, su una cosa precisa. "Ti mando l'offerta domani", "Sara conferma la data di produzione entro il 16.10", "il cliente decide entro fine mese". NON sono promesse: richieste generiche, desideri, cose già fatte nella stessa nota, appuntamenti fissati (li tiene il calendario), le offerte e gli ordini in sé, e l'invio di campioni promesso da Giovanni ("ti mando i campioni venerdì": basta il campione del punto c, una promessa in più sarebbe la stessa cosa da spuntare due volte; regola di Giovanni, 30.11.2026).
+      Niente promessa nemmeno per un impegno di Giovanni (chi = 'io') se la stessa nota ha già un promemoria che dice la stessa cosa (lista letta sopra; vale anche se il promemoria è già spuntato o cancellato): Giovanni lo vede già in Oggi, la promessa sarebbe la stessa cosa da spuntare due volte (regola di Giovanni, 30.11.2026). Esempio: la nota ha il promemoria "Chiamare Alessia (Di Fabio Arredamenti) quando arriva il camion" → niente promessa "Chiamare Alessia quando arriva il camion". Se la nota contiene anche un altro impegno, diverso da quello del promemoria, quello resta una promessa. Le promesse degli altri (chi = 'altri') non cambiano.
       chi = 'io' se l'impegno è di Giovanni (o di Ceramex/G&C), 'altri' se è del cliente, del mandante o del fornitore. testo = breve, con chi e cosa: "Mandare a Bösch l'offerta Mystone Berici (2 cm)", "Sara (Marazzi): data di produzione Nobilis". entro = la data se detta (calcolala rispetto a n.data o n.creata_il), altrimenti null.
       insert into promesse (area, chi, testo, azienda_id, nota_id, mandante, entro, persona_id) values (...); persona_id: la persona collegata alla nota (note_persone) se è chiaramente lei.
    b) PROMESSA MANTENUTA: se la nota dice che una promessa aperta della stessa ditta è stata fatta (campioni spediti, offerta mandata, conferma arrivata) → update promesse set fatta_il = now(), chiusa_da = 'agente', chiusa_nota = '<cosa dice la nota, con la data>' where id = '...'. Solo se è chiaro.

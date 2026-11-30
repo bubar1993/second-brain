@@ -1,7 +1,8 @@
 // Guardiano (21.10.2026, ok di Giovanni). La chiama pg_cron ogni 15 minuti.
 // Controlla: le tre app (Brain, Ceramex, G&C), i due gestionali (connessione di sola lettura brain_lettore),
 // i giri degli agenti e dei lavori automatici (lavori_registro, copia_registro), il backup, le richieste agli
-// agenti rimaste ferme, i lavori di pg_cron falliti, le funzioni automatiche che rispondono con errore e la rubrica. Ogni problema è una riga aperta in "guasti"; quando sparisce
+// agenti rimaste ferme, i lavori di pg_cron falliti, le funzioni automatiche che rispondono con errore, la rubrica e
+// (30.11.2026) le conferme date al Capo e gli ordini Marazzi rimasti fermi. Ogni problema è una riga aperta in "guasti"; quando sparisce
 // la riga si chiude. Le notifiche ("Guasto: …" / "Risolto: …") le manda la funzione "notifiche".
 // Non ripara niente da solo: segnala e basta.
 // Con { "prova": true } dice cosa ha trovato senza scrivere niente.
@@ -333,6 +334,53 @@ function controllaCron(d: any): Problema[] {
   })
 }
 
+// Attese (30.11.2026, ok di Giovanni dopo l'antagonista): due cose che potevano restare ferme senza che nessuno lo dicesse.
+// 1. Una conferma data al Capo (due tocchi) rimasta 'confermata': il Capo non è partito, si è fermato a metà
+//    (esito già scritto: 'in corso'), oppure la funzione sonos non ha finito. Nel guasto solo il tipo e l'ora,
+//    MAI il testo della conferma: gli avvisi passano da WhatsApp. "Risolto" per questa chiave non si manda (notifiche).
+// 2. Ordini Marazzi 'da_leggere' da più di 3 ore, contate dalle 7 alle 18 da lunedì a sabato (la routine legge
+//    ogni ora di giorno; quelli della notte li legge alle 6:20). Gli ordini in 'errore' no: l'app li mostra già.
+// Letto a parte e protetto: se qui qualcosa va storto salta solo questo controllo, non tutto il guardiano.
+const TIPI_CONFERMA: Record<string, string> = {
+  mail: 'una mail', messaggio: 'un messaggio', cancella: 'una cancellazione', gestionale: 'un cambio nel gestionale',
+  sposta_mail: 'uno spostamento di mail', calendario: 'un appuntamento', sonos: 'casse o sveglie Sonos',
+}
+const giornoSettimana = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Zurich', weekday: 'short' })
+function minutiFeriali(daMs: number, aMs: number, oraDa: number, oraA: number) {
+  let n = 0
+  for (let t = Math.max(daMs, aMs - 5 * 864e5); t < aMs; t += 5 * 60000) {
+    const { ora } = oraZurigo(t)
+    if (ora >= oraDa && ora < oraA && giornoSettimana.format(new Date(t)) !== 'Sun') n += 5
+  }
+  return n
+}
+async function controllaAttese(adesso: number): Promise<Problema[]> {
+  const out: Problema[] = []
+  try {
+    const conferme: { tipo: string, confermata_il: string | null, esito: string | null }[] = await conRiprova(() =>
+      rest('capo_conferme?select=tipo,confermata_il,esito&stato=eq.confermata&order=confermata_il'))
+    const ferme = conferme.filter((c) => c.confermata_il && adesso - Date.parse(c.confermata_il) > (c.tipo === 'sonos' ? 10 : 30) * 60000)
+    if (ferme.length) {
+      const c = ferme[0]
+      const cosa = `${ferme.length > 1 ? `${ferme.length} conferme ferme, la più vecchia: ` : ''}${TIPI_CONFERMA[c.tipo] || 'una cosa'}, confermata il ${quando(c.confermata_il!)}.`
+      if (c.tipo === 'sonos') out.push({ chiave: 'capo:conferma', titolo: 'Una sveglia o una cassa Sonos che avevi confermato non è partita', dettaglio: `${cosa} Rifalla dalla pagina Sveglie.` })
+      else if (c.esito) out.push({ chiave: 'capo:conferma', titolo: 'Il Capo si è fermato a metà di una cosa che avevi confermato', dettaglio: `${cosa} Guarda prima se è già partita, poi tocca Manda a Claude.` })
+      else out.push({ chiave: 'capo:conferma', titolo: 'Una cosa che hai confermato al Capo non è ancora stata fatta', dettaglio: `${cosa} Il Capo non è partito: apri il Capo e scrivigli.` })
+    }
+  } catch (e) {
+    console.error('attese conferme', (e as Error).message)
+  }
+  try {
+    const ordini: { creata_il: string }[] = await conRiprova(() => rest('ordini_marazzi?select=creata_il&stato=eq.da_leggere&order=creata_il&limit=50'))
+    if (ordini.length && minutiFeriali(Date.parse(ordini[0].creata_il), adesso, 7, 18) > 180) {
+      out.push({ chiave: 'giro:ordini-lettura', titolo: 'Ci sono ordini Marazzi che l\'agente non ha ancora letto', dettaglio: `${ordini.length === 50 ? 'Almeno 50' : ordini.length} in attesa, il più vecchio è arrivato il ${quando(ordini[0].creata_il)}` })
+    }
+  } catch (e) {
+    console.error('attese ordini', (e as Error).message)
+  }
+  return out
+}
+
 // ---------- il Medico ----------
 const ISTRUZIONI_MEDICO = `Sei il "Medico" del second brain di Giovanni Fabris. Giovanni non è uno sviluppatore: legge sul telefono.
 Il guardiano controlla ogni 15 minuti il sistema e ha trovato un guasto. Spiega in parole semplici cosa vuol dire e cosa fare.
@@ -341,7 +389,7 @@ Com'è fatto il sistema:
 - Tre app web: Brain (il second brain), Ceramex (agente di commercio: fatture, bozze mail), G&C (gestionale forniture per interni). Due database dei gestionali Ceramex e G&C.
 - Nel Brain: funzioni automatiche chiamate dai lavori programmati (rubrica dei contatti Google, notifiche, copia delle note da Ceramex e da G&C, lettura della posta info@, ordini Marazzi, ricerca per significato, sveglie Sonos, backup su Drive la domenica notte).
 - Agenti (routine nel cloud di claude.ai): bozze mail Ceramex, G&C, calendario, note lavoro, privato, smistatore, archiviazione mail G&C, "Da seguire", il Capo. Smistatore e G&C li sveglia il "portinaio" (funzione automatica ogni 10 minuti) solo quando c'è lavoro nuovo.
-- Chiavi del guasto: "portinaio:" = il portinaio non sveglia un agente (sveglia che non parte, agente che non ha scritto il suo giro, troppe sveglie in un giorno); "app:" = un'app non si apre; "db:" = un database non risponde; "giro:" = un lavoro o un agente è fermo o ha sbagliato l'ultimo giro ("giro:ebics-gc" = lo scarico automatico degli estratti PostFinance nel gestionale G&C: per errori di chiavi o codici della banca "Tocca Manda a Claude"; "giro:backup-gc" = il salvataggio notturno del database G&C su Google Drive: "Tocca Manda a Claude"); "richieste:" = richieste agli agenti ferme; "cron:" = un lavoro programmato non parte; "http:errori" = una funzione automatica risponde con un errore; "backup" = il backup su Drive.
+- Chiavi del guasto: "portinaio:" = il portinaio non sveglia un agente (sveglia che non parte, agente che non ha scritto il suo giro, troppe sveglie in un giorno); "app:" = un'app non si apre; "db:" = un database non risponde; "giro:" = un lavoro o un agente è fermo o ha sbagliato l'ultimo giro ("giro:ebics-gc" = lo scarico automatico degli estratti PostFinance nel gestionale G&C: per errori di chiavi o codici della banca "Tocca Manda a Claude"; "giro:backup-gc" = il salvataggio notturno del database G&C su Google Drive: "Tocca Manda a Claude"; "giro:ordini-lettura" = la routine che legge le conferme d'ordine Marazzi è ferma: "Tocca Manda a Claude"); "capo:conferma" = una cosa rischiosa che Giovanni ha confermato al Capo con due tocchi (una mail, un messaggio…) non risulta fatta: ripeti quello che dice il dettaglio (aprire il Capo e scrivergli, oppure guardare se è già partita e poi Manda a Claude, oppure rifarla dalla pagina Sveglie) e ricorda che finché non è chiarito NON deve darla per fatta; "richieste:" = richieste agli agenti ferme; "cron:" = un lavoro programmato non parte; "http:errori" = una funzione automatica risponde con un errore; "backup" = il backup su Drive.
 
 Come rispondi:
 - In italiano, 2-4 righe corte, testo semplice (niente titoli, grassetti, link).
@@ -397,8 +445,8 @@ Deno.serve(async (req) => {
   try {
     const dati = await rest('rpc/guardiano_dati', { method: 'POST', body: '{}' })
     const adesso = Date.parse(dati.adesso)
-    const [app, db, ebics, backupGc] = await Promise.all([controllaApp(), controllaGestionali(), controllaEbicsGc(adesso), controllaBackupGc(adesso)])
-    problemi = [...app, ...db, ...ebics, ...backupGc,...controllaGiri(dati, adesso), ...controllaRichieste(dati, adesso), ...controllaPortinaio(dati, adesso), ...controllaCron(dati), ...controllaErrori(dati)]
+    const [app, db, ebics, backupGc, attese] = await Promise.all([controllaApp(), controllaGestionali(), controllaEbicsGc(adesso), controllaBackupGc(adesso), controllaAttese(adesso)])
+    problemi = [...app, ...db, ...ebics, ...backupGc, ...attese, ...controllaGiri(dati, adesso), ...controllaRichieste(dati, adesso), ...controllaPortinaio(dati, adesso), ...controllaCron(dati), ...controllaErrori(dati)]
   } catch (e) {
     // Il guardiano stesso non riesce a leggere: lo segno come guasto (se almeno scrivere funziona).
     problemi = [{ chiave: 'guardiano', titolo: 'Il guardiano non riesce a fare i controlli', dettaglio: (e as Error).message.slice(0, 300) }]

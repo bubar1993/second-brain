@@ -3,7 +3,8 @@
 // - appuntamenti di lavoro e privati 1 ora prima (non i giorni di scuola chiusa, non quelli "tutto il giorno");
 // - promemoria quando arriva l'ora (dal 14.10.2026 tutti, non solo gli urgenti);
 // - risposte del Capo e cose che il Capo chiede di confermare;
-// - guasti trovati dal guardiano (all'apertura e quando sono risolti).
+// - guasti trovati dal guardiano (all'apertura e quando sono risolti);
+// - una cosa confermata al Capo che il Capo non è riuscito a fare (30.11.2026, anche su WhatsApp come i guasti).
 // Ogni cosa si manda una volta sola (notifiche_inviate); se un appuntamento o promemoria viene spostato, si riavvisa.
 // Niente notifiche di prova verso Giovanni.
 
@@ -167,9 +168,21 @@ async function daAvvisare(): Promise<Avviso[]> {
     avvisi.push({ tipo: 'capo_conferma', rif_id: c.id, chiave: '', titolo: 'Il Capo chiede una conferma', corpo: corto(c.cosa, 160), url: '/#/capo' })
   }
 
+  // Il Capo ha provato a fare una cosa confermata e non ci è riuscito (30.11.2026, richiesta di Giovanni: "un avviso
+  // su WhatsApp"). Una volta sola, come i guasti (tipo 'guasto', così parte anche su WhatsApp; rif_id = la conferma).
+  // Solo il tipo e l'ora, MAI il testo: WhatsApp passa da Meta. Sonos no: l'app dice subito "Non riuscito".
+  const TIPI_CONFERMA: Record<string, string> = { mail: 'Una mail', messaggio: 'Un messaggio', cancella: 'Una cancellazione',
+    gestionale: 'Un cambio nel gestionale', sposta_mail: 'Uno spostamento di mail', calendario: 'Un appuntamento' }
+  const nonFatte = await rest(`capo_conferme?select=id,tipo,confermata_il&stato=eq.non_fatta&tipo=neq.sonos&fatta_il=gte.${iso(adesso - 2 * 3600e3)}`)
+  for (const c of nonFatte) {
+    avvisi.push({ tipo: 'guasto', rif_id: c.id, chiave: 'capo-non-fatta', titolo: 'Il Capo non è riuscito a fare una cosa che avevi confermato',
+      corpo: `${TIPI_CONFERMA[c.tipo] || 'Una cosa'}${c.confermata_il ? `, confermata alle ${oraZurigo(c.confermata_il)}` : ''}. Apri il Capo per vedere perché.`, url: '/#/capo' })
+  }
+
   // Guardiano (21.10.2026): un avviso quando un guasto si apre e uno quando si chiude,
-  // "Risolto" solo per i guasti già avvisati.
-  const guasti = await rest(`guasti?select=id,titolo,dettaglio,chiuso_il&or=(chiuso_il.is.null,chiuso_il.gte.${iso(adesso - 2 * 3600e3)})`
+  // "Risolto" solo per i guasti già avvisati. Per 'capo:conferma' (30.11.2026) niente "Risolto": se la conferma
+  // finisce 'non_fatta' ingannerebbe; in quel caso arriva l'avviso qui sopra.
+  const guasti = await rest(`guasti?select=id,chiave,titolo,dettaglio,chiuso_il&or=(chiuso_il.is.null,chiuso_il.gte.${iso(adesso - 2 * 3600e3)})`
     + `&aperto_il=gte.${iso(adesso - 2 * 864e5)}`)
   const chiusi = guasti.filter((g: { chiuso_il: string | null }) => g.chiuso_il)
   const avvisati = new Set(chiusi.length
@@ -178,7 +191,7 @@ async function daAvvisare(): Promise<Avviso[]> {
   for (const g of guasti) {
     if (!g.chiuso_il) {
       avvisi.push({ tipo: 'guasto', rif_id: g.id, chiave: '', titolo: `Guasto: ${corto(g.titolo, 80)}`, corpo: corto(g.dettaglio || '', 160), url: '/#/oggi' })
-    } else if (avvisati.has(g.id)) {
+    } else if (avvisati.has(g.id) && g.chiave !== 'capo:conferma') {
       avvisi.push({ tipo: 'guasto_risolto', rif_id: g.id, chiave: '', titolo: `Risolto: ${corto(g.titolo, 80)}`, corpo: 'Il guardiano lo vede di nuovo a posto.', url: '/#/oggi' })
     }
   }

@@ -305,6 +305,18 @@ export default function Oggi({ inbox, bozze, domande, risposte, riordino, seguir
         <Adesso e={prossimo} />
         <ProssimaSveglia />
 
+        {/* Una scheda sola con tutto quello che aspetta te (14.10.2026, prima erano fino a 7 schede una sotto l'altra).
+            Dal 30.11.2026 sta in alto (ok di Giovanni): in fondo a Oggi una bozza pronta per un cliente aspettava finché non scorreva fin lì. */}
+        <CosePerTe voci={[
+          area !== 'P' && [bozze, 'bozza di risposta da approvare', 'bozze di risposta da approvare', '#/bozze'],
+          conferme > 0 && [conferme, 'cosa da confermare al Capo', 'cose da confermare al Capo', '#/capo'],
+          [domande, 'domanda degli agenti', 'domande degli agenti', '#/domande'],
+          [risposte, 'risposta degli agenti da leggere', 'risposte degli agenti da leggere', '#/agenti'],
+          area !== 'P' && [riordino, `${area === 'C' ? 'mail della Gmail' : area === 'G' ? 'mail di info@' : 'mail'} da riordinare`, `${area === 'C' ? 'mail della Gmail' : area === 'G' ? 'mail di info@' : 'mail'} da riordinare`, '#/riordino'],
+          area !== 'P' && [seguire, 'cosa da seguire (promesse e problemi fermi)', 'cose da seguire (promesse e problemi fermi)', '#/seguire'],
+          [inbox, 'cosa nell\'Inbox da smistare', 'cose nell\'Inbox da smistare', '#/inbox'],
+        ]} />
+
         {dati?.settimane?.map((r) => (
           <Riassunto key={'settimana-' + r.parte} testo={r.testo}
             titolo={`La tua settimana${dati.settimane.length > 1 ? ` · ${r.parte === 'lavoro' ? 'lavoro' : 'privato'}` : ''}`} />
@@ -373,17 +385,6 @@ export default function Oggi({ inbox, bozze, domande, risposte, riordino, seguir
         <AttivaImpronta />
         <AttivaNotifiche />
         <AvvisoGuasti />
-
-        {/* Una scheda sola con tutto quello che aspetta te (14.10.2026, prima erano fino a 7 schede una sotto l'altra). */}
-        <CosePerTe voci={[
-          area !== 'P' && [bozze, 'bozza di risposta da approvare', 'bozze di risposta da approvare', '#/bozze'],
-          conferme > 0 && [conferme, 'cosa da confermare al Capo', 'cose da confermare al Capo', '#/capo'],
-          [domande, 'domanda degli agenti', 'domande degli agenti', '#/domande'],
-          [risposte, 'risposta degli agenti da leggere', 'risposte degli agenti da leggere', '#/agenti'],
-          area !== 'P' && [riordino, `${area === 'C' ? 'mail della Gmail' : area === 'G' ? 'mail di info@' : 'mail'} da riordinare`, `${area === 'C' ? 'mail della Gmail' : area === 'G' ? 'mail di info@' : 'mail'} da riordinare`, '#/riordino'],
-          area !== 'P' && [seguire, 'cosa da seguire (promesse e problemi fermi)', 'cose da seguire (promesse e problemi fermi)', '#/seguire'],
-          [inbox, 'cosa nell\'Inbox da smistare', 'cose nell\'Inbox da smistare', '#/inbox'],
-        ]} />
 
         {dati?.compleanni.length > 0 && (
           <>

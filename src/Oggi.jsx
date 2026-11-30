@@ -81,7 +81,7 @@ export default function Oggi({ inbox, bozze, domande, risposte, riordino, seguir
     // Le proposte degli agenti anche più in là di una settimana (14.10.2026): prima una data tra 3 settimane compariva solo all'ultimo.
     let qprop = sb.from('eventi').select(CAMPI_EVENTO).eq('stato', 'proposto').gte('inizio', da.toISOString()).order('inizio').limit(30)
     if (area !== 'T') qprop = qprop.or(`area.eq.${area},area.is.null`)
-    // Appuntamenti dei 7 giorni scorsi non ancora spuntati: restano finché non li chiudi (o annoti).
+    // Appuntamenti dei 7 giorni scorsi non ancora spuntati: in "Da chiudere" restano solo le visite a un cliente (vedi `vecchi`).
     let qv = sb.from('eventi').select(CAMPI_EVENTO)
       .in('stato', ['confermato', 'da_creare']).is('fatto_il', null)
       .gte('inizio', new Date(da.getTime() - 7 * 86400000).toISOString()).lt('inizio', da.toISOString())
@@ -204,7 +204,10 @@ export default function Oggi({ inbox, bozze, domande, risposte, riordino, seguir
   const vacanze = eventi.filter(vacanza)
   const veri = eventi.filter((e) => !vacanza(e))
   const proposte = veri.filter((e) => e.stato === 'proposto' && giorniDaOggi(e.inizio) >= 0)
-  const vecchi = veri.filter((e) => e.stato !== 'proposto' && giorniDaOggi(e.inizio) < 0)
+  // "Da chiudere" (30.11.2026, richiesta di Giovanni): solo le visite di lavoro con un cliente, per annotare com'è andata
+  // (con gli appunti salvati l'appuntamento è già fatto e non arriva qui). Gli altri appuntamenti passati si chiudono
+  // da soli: in 30 giorni ne spuntava 30 su 101, e 62 erano privati o senza cliente.
+  const vecchi = veri.filter((e) => e.stato !== 'proposto' && giorniDaOggi(e.inizio) < 0 && lavoro(e) && e.aziende)
     .sort((a, b) => b.inizio.localeCompare(a.inizio))
 
   // Una lista sola per giorno: appuntamenti e promemoria insieme, per orario (13.10.2026, scelta di Giovanni).
@@ -242,7 +245,8 @@ export default function Oggi({ inbox, bozze, domande, risposte, riordino, seguir
 
   const nessunaCosa = dati && !dati.promemoria.length && !veri.some((e) => e.stato !== 'proposto' && giorniDaOggi(e.inizio) >= 0)
   const daFareOggi = promemoria.filter((p) => p.scade_il && giorniDaOggi(p.scade_il) <= 0).length
-    + (giorni.get(0) || []).filter((v) => v.tipo === 'e' && !ev.fatti.has(v.x.id)).length
+    // Gli appuntamenti di oggi già finiti non sono più "da fare" (30.11.2026); quelli di tutto il giorno contano fino a sera.
+    + (giorni.get(0) || []).filter((v) => v.tipo === 'e' && !ev.fatti.has(v.x.id) && (v.x.tutto_il_giorno || !finito(v.x))).length
 
   const voce = (v, inRitardo) => (v.tipo === 'p'
     ? <RigaPromemoria key={v.x.id} p={v.x} finito={fatti.has(v.x.id)} aperta={aperto === v.x.id} lampo={lampo}
@@ -665,15 +669,15 @@ function Proposte({ proposte, aperto, setAperto, decidi, ricarica }) {
   )
 }
 
-// Appuntamenti dei 7 giorni scorsi non chiusi: spunta, Appunti per annotare com'è andata, o tocco per spostarlo.
+// Visite a clienti dei 7 giorni scorsi senza appunti: Appunti per annotare com'è andata, spunta, o tocco per spostarla.
 function DaChiudere({ vecchi, ev, aperto, setAperto, ricarica }) {
   const [tutti, setTutti] = useState(false)
   if (!vecchi.length) return null
   const visti = tutti || vecchi.length <= 3 ? vecchi : vecchi.slice(0, 3)
   return (
     <>
-      <h3>Da chiudere: giorni scorsi</h3>
-      <p className="nota-piccola">Spunta quelli finiti, tocca Appunti per annotare com'è andata, o tocca l'appuntamento per spostarlo.</p>
+      <h3>Da chiudere: visite dei giorni scorsi</h3>
+      <p className="nota-piccola">Visite a clienti senza appunti: tocca Appunti per annotare com'è andata, o spunta se non serve.</p>
       <div className="agenda">
         {visti.map((e) => (
           <RiquadroEvento key={e.id} e={e} chiuso={ev.fatti.has(e.id)} apri={aperto === e.id} daChiudere

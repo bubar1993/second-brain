@@ -2,8 +2,9 @@ import { useState } from 'react'
 import { sb, areaDa, quando, giorniDaOggi } from './supabase'
 import { useApp, useCarica, chk, messaggioErrore, Stato, Indietro } from './componenti'
 
-// "Da seguire" (13.10.2026, Ceramex e G&C): promesse fatte e ricevute, campioni in giro, problemi fermi.
+// "Da seguire" (13.10.2026, Ceramex e G&C): promesse fatte e ricevute, campioni da spedire, problemi fermi.
 // Promesse e campioni li trova l'agente "Da seguire" nelle note; Giovanni spunta, cambia stato o toglie.
+// Campioni (30.11.2026): un solo tocco, "Spedito" (stato 'spedito'), e il campione è chiuso. Niente più "Arrivato".
 // I problemi fermi li calcola l'app: problemi aperti della stessa ditta e mandante senza novità da più di 7 giorni.
 
 const GIORNI_FERMO = 7
@@ -54,7 +55,7 @@ export function Seguire() {
       sb.from('promesse').select('id,area,chi,testo,entro,nota_id,mandante,aziende(id,nome)').in('area', aree(area))
         .is('fatta_il', null).is('scartata_il', null).order('entro', { ascending: true, nullsFirst: false }).order('creata_il'),
       sb.from('campioni').select('id,area,cosa,stato,mandante,richiesto_il,spedito_il,nota_id,aziende(id,nome)').in('area', aree(area))
-        .in('stato', ['da_spedire', 'in_viaggio']).order('richiesto_il', { ascending: true, nullsFirst: false }),
+        .eq('stato', 'da_spedire').order('richiesto_il', { ascending: true, nullsFirst: false }),
       problemiAperti(area),
       sb.from('promesse').select('id,area,testo,chiusa_nota,fatta_il,aziende(id,nome)').in('area', aree(area))
         .eq('chiusa_da', 'agente').gte('fatta_il', settimana).order('fatta_il', { ascending: false }),
@@ -87,8 +88,7 @@ export function Seguire() {
 
   const io = dati?.promesse.filter((p) => p.chi === 'io') || []
   const altri = dati?.promesse.filter((p) => p.chi === 'altri') || []
-  const daSpedire = dati?.campioni.filter((c) => c.stato === 'da_spedire') || []
-  const inViaggio = dati?.campioni.filter((c) => c.stato === 'in_viaggio') || []
+  const daSpedire = dati?.campioni || []
   const vuoto = dati && !dati.promesse.length && !dati.campioni.length && !dati.fermi.length
   const ditta = (x) => x.aziende?.nome
   const colore = (x) => ({ '--col': areaDa(x.area)?.colore || 'var(--grigio)' })
@@ -130,11 +130,8 @@ export function Seguire() {
 
   const rigaCampione = (c) => {
     const apri = aperta === c.id
-    const avanti = c.stato === 'da_spedire'
-      ? ['Spedito', { stato: 'in_viaggio', spedito_il: oggiISO(), cambiato_da: 'giovanni' }, 'Segnato: in viaggio']
-      : ['Arrivato', { stato: 'arrivato', arrivato_il: oggiISO(), cambiato_da: 'giovanni' }, 'Segnato: arrivato']
-    const prima = { stato: c.stato, spedito_il: c.spedito_il, arrivato_il: null, cambiato_da: null }
-    const data = c.stato === 'da_spedire' ? (c.richiesto_il && `chiesti ${quando(c.richiesto_il)}`) : (c.spedito_il && `spediti ${quando(c.spedito_il)}`)
+    const prima = { stato: c.stato, spedito_il: c.spedito_il, cambiato_da: null }
+    const data = c.richiesto_il && `chiesti ${quando(c.richiesto_il)}`
     return (
       <div key={c.id} className="voce-promemoria">
         <div>
@@ -144,7 +141,8 @@ export function Seguire() {
               <span className="riga-testo">{c.cosa}</span>
               <span className="riga-meta">{[ditta(c), c.mandante && c.mandante !== 'Altro' ? c.mandante : null, data].filter(Boolean).join(' · ')}</span>
             </button>
-            <button type="button" className="tasto-piccolo" onClick={() => cambia('campioni', [c.id], avanti[1], prima, avanti[2])}>{avanti[0]}</button>
+            <button type="button" className="tasto-piccolo"
+              onClick={() => cambia('campioni', [c.id], { stato: 'spedito', spedito_il: oggiISO(), cambiato_da: 'giovanni' }, prima, 'Segnato: spedito')}>Spedito</button>
           </div>
           {apri && (
             <div className="modifica-promemoria">
@@ -184,14 +182,12 @@ export function Seguire() {
   return (
     <div className="schermata">
       <Indietro titolo="Da seguire" />
-      <Stato carica={carica} errore={errore} vuoto={vuoto ? 'Niente da seguire: nessuna promessa aperta, nessun campione in giro, nessun problema fermo.' : null}>
+      <Stato carica={carica} errore={errore} vuoto={vuoto ? 'Niente da seguire: nessuna promessa aperta, nessun campione da spedire, nessun problema fermo.' : null}>
         {dati && (
           <>
             {io.length > 0 && <><h2>Ho promesso io</h2><div className="elenco">{io.map(rigaPromessa)}</div></>}
             {altri.length > 0 && <><h2>Mi hanno promesso</h2><div className="elenco">{altri.map(rigaPromessa)}</div></>}
-            {daSpedire.length > 0 && <><h2>Campioni da spedire</h2><div className="elenco">{daSpedire.map(rigaCampione)}</div></>}
-            {inViaggio.length > 0 && <><h2>Campioni in viaggio</h2><div className="elenco">{inViaggio.map(rigaCampione)}</div></>}
-            {dati.fermi.length > 0 && (
+            {daSpedire.length > 0 && <><h2>Campioni da spedire</h2><div className="elenco">{daSpedire.map(rigaCampione)}</div></>}            {dati.fermi.length > 0 && (
               <>
                 <h2>Problemi fermi</h2>
                 <p className="nota-piccola">Problemi aperti senza novità da più di {GIORNI_FERMO} giorni.</p>

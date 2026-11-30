@@ -9,7 +9,7 @@ const CAMPI_NOTA = 'id,area,testo,fonte,creata_il,note_persone(persone(id,nome,c
 export const VOCI_DENTRO = [
   { chiave: 'inbox', titolo: 'Inbox' },
   { chiave: 'aziende', titolo: 'Aziende', dettaglio: 'Schede clienti con le note', aree: ['C', 'G'] },
-  { chiave: 'seguire', titolo: 'Da seguire', dettaglio: 'Promesse, campioni in giro e problemi fermi', aree: ['C', 'G'] },
+  { chiave: 'seguire', titolo: 'Da seguire', dettaglio: 'Promesse, campioni da spedire e problemi fermi', aree: ['C', 'G'] },
   { chiave: 'bozze', titolo: 'Bozze', aree: ['C', 'G'] },
   { chiave: 'riordino', titolo: 'Riordino casella', aree: ['C', 'G'] },
   { chiave: 'ordini', titolo: 'Ordini Marazzi', dettaglio: 'Conferme d\'ordine degli ultimi 2 giorni lavorativi: cosa, quanto, se è disponibile', aree: ['C'] },

@@ -18,6 +18,7 @@
 //      { azione: 'messaggio_nuovo', data, ora, casse[], testo, volume? } | { azione: 'messaggio_togli', id }
 //        → messaggi a un'ora precisa (sonos_messaggi), detti dal giro 'sveglie';
 //      { azione: 'esegui_conferma', id } → solo Giovanni: fa una conferma 'sonos' del Capo dopo i due tocchi.
+//      { azione: 'scena', nome, data | prova } → scena scritta qui (SCENE, es. l'elfo Carbonello): voci + musica ovunque.
 // Chi può: Giovanni dall'app (non i connettori) oppure il giro programmato (x-copia-token).
 
 import { createClient } from 'npm:@supabase/supabase-js@2'
@@ -125,10 +126,10 @@ async function firma(nome: string) {
 // Quota gratuita: 10 voci al giorno e 3 al minuto PER MODELLO (AI Studio, 21.10.2026). Finita quella del primo
 // modello si passa al successivo, con la stessa voce Laomedeia.
 const MODELLI_VOCE = [MODELLO, 'gemini-3.8-flash-tts', 'gemini-2.5-flash-preview-tts']
-async function parla(testo: string, stile: string) {
+async function parla(testo: string, stile: string, nomeVoce = VOCE) {
   let motivo = ''
   for (const modello of MODELLI_VOCE) {
-    try { return await parlaCon(modello, testo, stile) } catch (e) { motivo = String((e as Error)?.message || e) }
+    try { return await parlaCon(modello, testo, stile, nomeVoce) } catch (e) { motivo = String((e as Error)?.message || e) }
   }
   throw new Error(motivo)
 }
@@ -139,7 +140,7 @@ const copione = (testo: string, stile: string) =>
   `### DIRECTOR'S NOTES (non leggere)\n${stile}.\n\n### TRANSCRIPT (leggi solo questo)\n${testo}`
 
 // A volte Gemini risponde senza audio: si riprova fino a 3 volte.
-async function parlaCon(modello: string, testo: string, stile: string) {
+async function parlaCon(modello: string, testo: string, stile: string, nomeVoce = VOCE) {
   if (!GEMINI_API_KEY) throw new Error('Manca GEMINI_API_KEY')
   let motivo = ''
   for (let tentativo = 0; tentativo < 3; tentativo++) {
@@ -148,7 +149,7 @@ async function parlaCon(modello: string, testo: string, stile: string) {
       headers: { 'x-goog-api-key': GEMINI_API_KEY, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         contents: [{ parts: [{ text: copione(testo, stile) }] }],
-        generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: VOCE } } } },
+        generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: nomeVoce } } } },
       }),
     })
     const j = await r.json().catch(() => ({}))
@@ -742,6 +743,126 @@ async function sveglie() {
   }
 }
 
+// --- Scene (01.12.2026, Giovanni: l'elfo di Natale "Carbonello") ---
+// Una scena = parti dette su una cassa (ognuna col suo volume e la pausa dopo), poi un Preferito Sonos in tutta la casa
+// a volume alto; finita la canzone: pausa, casse raggruppate e volumi come prima. Testi e voce stanno qui (niente testo
+// libero da fuori). Le voci si salvano in voci/scene/ (nome = impronta di voce + stile + testo): la stessa non si rifà,
+// quindi la prova della sera prepara anche quelle del mattino.
+//   { azione: 'scena', nome, data }  → pg_cron una tantum (solo quel giorno), lavora in sottofondo;
+//   { azione: 'scena', nome, prova: { cassa, volume, secondi } } → tutto su una cassa sola, musica per pochi secondi.
+const STILE_ELFO = 'Sei Carbonello, un elfo di Natale maschio, simpatico e dispettoso, che fa gli scherzi ai bambini. ' +
+  'Voce giovane e squillante, enfasi enorme, entusiasmo travolgente, come un animatore scatenato a una festa. ' +
+  'Dove le vocali finali sono ripetute allungale in modo buffo. Italiano'
+const SCENE: Record<string, { voce: string; cassa: string; parti: { testo: string; stile: string; volume: number; pausa: number }[]; preferito: string; volume_musica: number }> = {
+  carbonello: {
+    voce: 'Puck',
+    cassa: 'Bambini',
+    parti: [
+      { testo: 'Buongiorno bambini! Cucù!', volume: 20, pausa: 5,
+        stile: `${STILE_ELFO}. Questa prima frase la dici furbetto e divertito, come chi sbuca all'improvviso per fare uno scherzo` },
+      { testo: 'Sono Carbonello, il musicista più bellooo! Venite qui a ballare, che già di mattina possiamo festeggiareee! ' +
+          'Volete fare i pazzi? Alzate le mani e ballate come matti!', volume: 60, pausa: 0, stile: STILE_ELFO },
+    ],
+    preferito: 'TNT',
+    volume_musica: 60,
+  },
+}
+
+async function voceScena(testo: string, stile: string, nomeVoce: string) {
+  const nome = `scene/${await impronta(`v2|${nomeVoce}|${stile}|${testo}`)}.wav`
+  let pcm = await leggiVoce(nome)
+  let url: string | null
+  if (pcm) url = await firma(nome)
+  else {
+    pcm = unisci(silenzio(0.3), sfuma(await parla(testo, stile, nomeVoce)), silenzio(0.3))
+    url = await salvaVoce(nome, pcm)
+  }
+  if (!url) throw new Error('Voce senza link')
+  return { url, secondi: pcm.length / 48000 }
+}
+
+async function scena(nome: string, prova?: { cassa?: string; volume?: number; secondi?: number }) {
+  const s = SCENE[nome]
+  if (!s) throw new Error(`Scena sconosciuta: ${nome}`)
+  const esito: { dette: number[]; musica: string; errori: string[] } = { dette: [], musica: 'niente', errori: [] }
+  const token = await accesso()
+  const hh = await casa(token)
+  const tutte = await casse(token)
+  const nomeCassa = prova?.cassa || s.cassa
+  const c = tutte.find((x: any) => x.nome.toLowerCase() === nomeCassa.toLowerCase())
+  if (!c) throw new Error(`Cassa non trovata: ${nomeCassa}`)
+  // Prima tutte le voci (già salvate: subito), così la pausa tra le parti è giusta.
+  const voci = []
+  for (const p of s.parti) {
+    try { voci.push(await voceScena(p.testo, p.stile, s.voce)) } catch (e) { voci.push(null); esito.errori.push(`voce: ${messaggioDi(e)}`) }
+  }
+  for (let i = 0; i < s.parti.length; i++) {
+    const v = voci[i]
+    if (!v) continue
+    const clip = { name: 'Second Brain', appId: 'ch.ceramex.secondbrain', priority: 'HIGH', volume: prova?.volume ?? s.parti[i].volume, streamUrl: v.url }
+    try { await sonos(token, `players/${c.id}/audioClip`, clip); esito.dette.push(i + 1) } catch (e) { esito.errori.push(`parte ${i + 1}: ${messaggioDi(e)}`) }
+    // +1 secondo: Sonos impiega un attimo a scaricare la voce.
+    await aspetta((v.secondi + s.parti[i].pausa + 1) * 1000)
+  }
+  // Com'erano casse e volumi, per rimetterli dopo la canzone.
+  const prima = await sonos(token, `households/${hh}/groups`)
+  const volumi: Record<string, number> = {}
+  for (const p of prima.players || []) {
+    try { volumi[p.id] = (await sonos(token, `players/${p.id}/playerVolume`)).volume } catch { /* quella resta com'è */ }
+  }
+  const rimetti = async () => {
+    for (const g of prima.groups || []) {
+      await sonos(token, `households/${hh}/groups/createGroup`, { playerIds: g.playerIds }).catch((e) => esito.errori.push(`gruppi: ${messaggioDi(e)}`))
+    }
+    for (const [id, vol] of Object.entries(volumi)) {
+      await sonos(token, `players/${id}/playerVolume`, { volume: vol }).catch((e) => esito.errori.push(`volume: ${messaggioDi(e)}`))
+    }
+  }
+  try {
+    const { items } = await sonos(token, `households/${hh}/favorites`)
+    const norma = (t: string) => String(t || '').toLowerCase().replace(/[^a-z0-9]/g, '')
+    const voluto = norma(s.preferito)
+    const pref = (items || []).find((f: any) => norma(f.name) === voluto) ||
+      (items || []).find((f: any) => norma(f.name).includes(voluto))
+    if (!pref) throw new Error(`Preferito Sonos non trovato: ${s.preferito}`)
+    // Prova: solo la sua cassa, staccata dalle altre. Vera: tutte le casse insieme, ognuna al volume della musica.
+    const ids = prova ? [c.id] : tutte.map((x: any) => x.id)
+    const g = await sonos(token, `households/${hh}/groups/createGroup`, { playerIds: ids })
+    let gruppo = g?.group?.id || g?.id
+    if (!gruppo) {
+      const { groups } = await sonos(token, `households/${hh}/groups`)
+      gruppo = (groups || []).find((x: any) => (x.playerIds || []).includes(c.id))?.id
+    }
+    if (!gruppo) throw new Error('Gruppo non trovato')
+    for (const id of ids) await sonos(token, `players/${id}/playerVolume`, { volume: prova?.volume ?? s.volume_musica })
+    for (let tentativo = 0; ; tentativo++) {
+      try {
+        await sonos(token, `groups/${gruppo}/favorites`, { favoriteId: pref.id, playOnCompletion: true, action: 'REPLACE', playModes: { shuffle: false, repeat: false } })
+        break
+      } catch (e) {
+        if (tentativo >= 2) throw e
+        await aspetta(10000)
+      }
+    }
+    esito.musica = pref.name
+    // Finché suona (al massimo 4 minuti e mezzo; nella prova i secondi scelti), poi pausa e tutto come prima.
+    const fine = Date.now() + (prova ? (prova.secondi || 8) * 1000 : 270000)
+    await aspetta(prova ? 0 : 20000)
+    while (Date.now() < fine) {
+      if (!prova) {
+        const st = await sonos(token, `groups/${gruppo}/playback`).catch(() => null)
+        if (st && !/PLAYING|BUFFERING/.test(String(st.playbackState))) break
+      }
+      await aspetta(Math.min(prova ? 1000 : 10000, Math.max(0, fine - Date.now())))
+    }
+    await sonos(token, `groups/${gruppo}/playback/pause`, {}).catch(() => {})
+  } catch (e) { esito.musica = 'non partita'; esito.errori.push(`musica: ${messaggioDi(e)}`) }
+  await rimetti()
+  if (esito.errori.length) await salva({ errore: `scena ${nome}: ${esito.errori.join(' | ')}`.slice(0, 300) }).catch(() => {})
+  console.log('scena', nome, JSON.stringify(esito))
+  return esito
+}
+
 async function casa(token: string) {
   const c = await leggi()
   if (c.household_id) return c.household_id as string
@@ -854,6 +975,20 @@ Deno.serve(async (req: Request) => {
       if (!sv) return risposta({ errore: 'Sveglia non trovata' }, 400)
       return risposta(await suona(sv, { cassa: cassa ? String(cassa) : undefined, musica: musica !== false,
         canzone: numeroCanzone == null ? undefined : Number(numeroCanzone) }))
+    }
+    if (azione === 'scena') {
+      const nome = String(corpoJson.nome || '')
+      const p = corpoJson.prova
+      if (p) {
+        const vol = Math.round(Number(p.volume) || 7)
+        if (!(vol >= 1 && vol <= 20)) return risposta({ errore: 'Prova: volume tra 1 e 20' }, 400)
+        return risposta(await scena(nome, { cassa: String(p.cassa || 'Salotto'), volume: vol, secondi: Math.min(30, Number(p.secondi) || 8) }))
+      }
+      if (corpoJson.data !== oggiZurigo()) return risposta({ errore: 'Non è il giorno di questa scena' }, 400)
+      if (!SCENE[nome]) return risposta({ errore: 'Scena sconosciuta' }, 400)
+      // @ts-ignore EdgeRuntime c'è nelle funzioni Supabase: il lavoro continua dopo la risposta.
+      EdgeRuntime.waitUntil(scena(nome).catch((e) => salva({ errore: `scena ${nome}: ${messaggioDi(e)}` }).catch(() => {})))
+      return risposta({ ok: true })
     }
     if (azione === 'collega') {
       const stato = crypto.randomUUID()

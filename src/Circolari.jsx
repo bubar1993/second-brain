@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { sb, areaDa, quando } from './supabase'
-import { useApp, useCarica, useModifiche, chk, messaggioErrore, Stato, Indietro } from './componenti'
+import { useApp, useCarica, useModifiche, chk, messaggioErrore, Stato, Indietro, Icona } from './componenti'
 
 // Circolari (13.10.2026): le mail dei mandanti (Ceramex) e dei fornitori (G&C) che non riguardano un cliente:
 // listini, aumenti, novità, condizioni, ferie, fiere. Le raccoglie l'agente "Da seguire", divise per mandante.
@@ -58,13 +58,16 @@ export function Circolari() {
     }
   }
 
-  // Aperta la schermata, le nuove contano come lette (restano evidenziate finché non esci).
+  // I gruppi partono chiusi (02.12.2026, richiesta di Giovanni: l'elenco era lungo): si apre un mandante col tocco.
+  // Le nuove contano come lette solo quando apri il loro gruppo (restano evidenziate finché non esci).
+  const [gruppiAperti, setGruppiAperti] = useState([])
+  const giraGruppo = (k) => setGruppiAperti((x) => (x.includes(k) ? x.filter((y) => y !== k) : [...x, k]))
   useEffect(() => {
-    const nuove = (dati || []).filter((c) => !c.letta_il).map((c) => c.id)
+    const nuove = (dati || []).filter((c) => !c.letta_il && gruppiAperti.includes(`${c.area}|${c.mandante}`)).map((c) => c.id)
     if (!nuove.length) return
     const t = setTimeout(() => { sb.from('circolari').update({ letta_il: new Date().toISOString() }).in('id', nuove).then(() => {}) }, 1500)
     return () => clearTimeout(t)
-  }, [dati])
+  }, [dati, gruppiAperti])
 
   async function ricordamelo(c) {
     try {
@@ -102,10 +105,25 @@ export function Circolari() {
       <Indietro titolo="Circolari" />
       <p className="nota-piccola">Listini, aumenti, novità e comunicazioni {area === 'G' ? 'dei fornitori' : area === 'C' ? 'dei mandanti' : 'di mandanti e fornitori'} degli ultimi 4 mesi.</p>
       <Stato carica={carica} errore={errore} vuoto={dati?.length === 0 ? 'Nessuna circolare per ora. L\'agente le cerca ogni 2 ore.' : null}>
-        {gruppi.map((g) => (
-          <section key={g.k} className="gruppo-circolari">
-            <h2 style={{ '--c': areaDa(g.area)?.colore }}>{g.mandante}</h2>
-            {g.righe.map((c) => (
+        {gruppi.map((g) => {
+          const apri = gruppiAperti.includes(g.k)
+          const nuove = g.righe.filter((c) => !c.letta_il).length
+          const importanti = g.righe.some((c) => c.importante)
+          return (
+          <section key={g.k} className={'gruppo-circolari' + (apri ? ' aperto' : '')} style={{ '--c': areaDa(g.area)?.colore }}>
+            <button type="button" className="riga testa-circolari" onClick={() => giraGruppo(g.k)} aria-expanded={apri}>
+              <span className="pallino" style={{ background: 'var(--c)' }} />
+              <span className="riga-corpo">
+                <span className="riga-testo etichetta">{g.mandante}</span>
+                <span className="riga-meta">
+                  {g.righe.length} {g.righe.length === 1 ? 'circolare' : 'circolari'} · ultima {quando(g.righe[0].data)}
+                  {importanti && <span className="giallo"> · importante</span>}
+                </span>
+              </span>
+              {nuove > 0 && <span className="nuove-circolari">{nuove} {nuove === 1 ? 'nuova' : 'nuove'}</span>}
+              <span className="freccia-gruppo"><Icona nome="freccia" size={18} /></span>
+            </button>
+            {apri && g.righe.map((c) => (
               <article key={c.id} className={'ordine circolare' + (c.letta_il ? '' : ' nuova') + (c.importante ? ' importante' : '')}>
                 <div className="ordine-testa">
                   <span className="ordine-cliente">{c.oggetto || 'Circolare'}</span>
@@ -129,7 +147,8 @@ export function Circolari() {
               </article>
             ))}
           </section>
-        ))}
+          )
+        })}
       </Stato>
     </div>
   )

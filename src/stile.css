@@ -787,7 +787,17 @@ mark { background: rgba(255, 214, 102, 0.22); color: var(--testo); border-radius
 .azioni-fermo { display: flex; align-items: center; gap: 4px; margin-left: auto; }
 .azioni-fermo .tasto-link { padding: 8px; font-size: 14px; }
 .gruppo-circolari { display: flex; flex-direction: column; gap: 8px; }
-.gruppo-circolari h2 { color: var(--c); }
+/* 02.12.2026: mandanti chiusi, una riga per mandante; tocco = si aprono le sue circolari. */
+.testa-circolari {
+  background: var(--superficie); border: 1px solid var(--bordo); border-radius: var(--raggio);
+  color: inherit; font: inherit; cursor: pointer;
+}
+.gruppo-circolari.aperto .testa-circolari { border-color: color-mix(in srgb, var(--c) 45%, var(--bordo)); }
+.testa-circolari .riga-testo { color: var(--c); }
+.nuove-circolari { flex: none; font-size: 13px; font-weight: 600; color: var(--blu); }
+.freccia-gruppo { flex: none; display: grid; color: var(--tenue); transition: transform 200ms var(--esci); }
+.gruppo-circolari.aperto .freccia-gruppo { transform: rotate(90deg); }
+.gruppo-circolari.aperto { margin-bottom: 8px; }
 .circolare p { line-height: 1.45; }
 .circolare.nuova { border-color: color-mix(in srgb, var(--blu) 45%, var(--bordo)); }
 .circolare.nuova .ordine-cliente::before { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--blu); margin-right: 8px; vertical-align: middle; }

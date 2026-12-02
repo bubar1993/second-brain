@@ -47,7 +47,7 @@ Stile, Oggi, Aggiungi, Chiedi, Dentro, schede persona, Quaderno, Bozze, Riordino
 - **Capo → "Nuova richiesta" / "Nuovo argomento"**: aprono `#/aggiungi?capo=1`, Aggiungi parte col Capo già scelto (prop `capo`, `sceltaIniziale`); prima la frase poteva finire salvata come nota.
 - **Numeri dei tasti** (`App.jsx`, `ultimoConto`): si rileggono al massimo una volta al minuto, subito quando cambi area o l'app torna in primo piano (`giro`); prima a ogni cambio schermata. Cosa contano non è cambiato.
 - **Chiedi**: l'AI parte da sola solo se il testo ha almeno 3 parole o un "?" (`eDomanda`); altrimenti solo la ricerca e il tasto "Chiedi all'AI".
-- **Ordini Marazzi → Cerca**: niente elenco finché non scrivi almeno 2 lettere (o scegli un filtro: m², disponibilità, date); poi al massimo 50 con "Trovati: N". Tutti gli ordini si scaricano solo la prima volta che servono.
+- **Ordini** (02.12.2026): linguette delle tre fabbriche, elenco clienti caricato senza `testo_pdf` (leggero), "nuovo" = ordine negli ultimi 2 giorni lavorativi. **Cerca**: niente elenco finché non scrivi almeno 2 lettere (o scegli un filtro: m², disponibilità, date); poi al massimo 50 con "Trovati: N". Tutti gli ordini si scaricano solo la prima volta che servono.
 - **Appunti visita**: "Fine visita" ha la classe `tasto-salva-fisso` come Salva di Aggiungi (in vista con la tastiera aperta).
 - **Tasto indietro**: "Fine visita" (→ Oggi) e "Manda al Capo" da Aggiungi (→ Capo) usano `location.replace`: indietro non riporta alla visita chiusa o ad Aggiungi vuoto.
 - **Agenti**: gli agenti con `spento: true` in `AGENTI` non si vedono nell'elenco (ora "Cestina Riepilogo Ceramex", in pausa, e "Liste di carico", spenta dall'11.11.2026: scelte di Giovanni; le liste non sono più nemmeno nella Mappa).

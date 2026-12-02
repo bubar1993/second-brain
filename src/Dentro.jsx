@@ -12,7 +12,7 @@ export const VOCI_DENTRO = [
   { chiave: 'seguire', titolo: 'Da seguire', dettaglio: 'Promesse, campioni da spedire e problemi fermi', aree: ['C', 'G'] },
   { chiave: 'bozze', titolo: 'Bozze', aree: ['C', 'G'] },
   { chiave: 'riordino', titolo: 'Riordino casella', aree: ['C', 'G'] },
-  { chiave: 'ordini', titolo: 'Ordini Marazzi', dettaglio: 'Conferme d\'ordine degli ultimi 2 giorni lavorativi: cosa, quanto, se è disponibile', aree: ['C'] },
+  { chiave: 'ordini', titolo: 'Ordini', dettaglio: 'Conferme d\'ordine Marazzi Group, Marazzi Poland e Flaviker, cliente per cliente: cosa, quanto, se è disponibile', aree: ['C'] },
   { chiave: 'circolari', titolo: 'Circolari', aree: ['C', 'G'] },
   { chiave: 'persone', titolo: 'Persone', dettaglio: 'Schede persona: chi è, cosa chiedere, note e contatti', aree: ['P'] },
   { chiave: 'rubrica', titolo: 'Rubrica', dettaglio: 'I contatti del telefono: aggiungi, correggi, condividi' },

@@ -283,7 +283,7 @@ function Guscio({ utente, condiviso }) {
     case 'agenti': schermata = <Agenti />; break
     case 'capo': schermata = <Capo />; break
     case 'bacheca': schermata = <Bacheca />; break
-    case 'ordini': schermata = <Ordini />; break
+    case 'ordini': schermata = <Ordini cliente={secondo || null} fabbrica={rotta.query.get('f')} />; break
     case 'agente': schermata = <Agente key={secondo} codice={secondo} />; break
     case 'inbox': schermata = <Inbox />; break
     case 'note': schermata = <ElencoNote />; break
@@ -333,7 +333,7 @@ function Guscio({ utente, condiviso }) {
         <a href="#/aggiungi" className={'lato-aggiungi' + (sezioneLato === 'aggiungi' ? ' attivo' : '')}>
           <Icona nome="piu" size={20} /><span>Aggiungi</span>
         </a>
-        {[['oggi', 'Oggi'], ['chiedi', 'Chiedi'], ['capo', 'Capo'], ['quaderno', 'Note'], null, ['aziende', 'Aziende'], ['seguire', 'Da seguire'], ['bozze', 'Bozze'], ['riordino', 'Riordino casella'], ['ordini', 'Ordini Marazzi'], ['circolari', 'Circolari'], ['persone', 'Persone'], ['rubrica', 'Rubrica'], ['gemelli', 'Gemelli'], ['liste', 'Liste'], ['garanzie', 'Garanzie'], ['sveglie', 'Sveglie'], ['whatsapp', 'WhatsApp'],
+        {[['oggi', 'Oggi'], ['chiedi', 'Chiedi'], ['capo', 'Capo'], ['quaderno', 'Note'], null, ['aziende', 'Aziende'], ['seguire', 'Da seguire'], ['bozze', 'Bozze'], ['riordino', 'Riordino casella'], ['ordini', 'Ordini'], ['circolari', 'Circolari'], ['persone', 'Persone'], ['rubrica', 'Rubrica'], ['gemelli', 'Gemelli'], ['liste', 'Liste'], ['garanzie', 'Garanzie'], ['sveglie', 'Sveglie'], ['whatsapp', 'WhatsApp'],
           ['inbox', 'Inbox'], ['note', 'Tutte le note'], ['notifiche', 'Notifiche'], ['cestino', 'Cestino']]
           .filter((v) => !v || voceVisibile(VOCI_DENTRO.find((x) => x.chiave === v[0]) || {}, area)).map((v, i) => v ? (
           <a key={v[0]} href={`#/${v[0]}`} className={'lato-voce' + (sezioneLato === v[0] ? ' attivo' : '')}

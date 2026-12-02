@@ -660,7 +660,11 @@ a.riga:active, button.riga:active { background: rgba(255, 255, 255, 0.04); }
 .domanda-testo { font-size: 17px; font-weight: 600; }
 .domanda .riga-campo input { flex: 1; min-width: 0; }
 
-/* Ordini Marazzi degli ultimi 2 giorni. */
+/* Ordini (Marazzi Group, Marazzi Poland, Flaviker): clienti con una conferma di oggi o di ieri. */
+.badge-nuovo {
+  flex: none; padding: 3px 10px; border-radius: 999px; font-size: 13px; font-weight: 700;
+  background: rgba(52, 213, 138, 0.14); color: var(--verde-gc);
+}
 .verde { color: var(--verde-gc); }
 .giallo { color: var(--giallo); }
 .ordini { display: flex; flex-direction: column; gap: 12px; }

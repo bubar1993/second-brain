@@ -8,7 +8,7 @@ const pulisci = (s) => s.replace(/[,()%*\\.:]/g, '')
 const STATI = { offerta: 'offerta', active: 'in corso', completed: 'finito', persa: 'persa' }
 // Una domanda vera (almeno 3 parole o un "?"): l'AI parte da sola. Un nome o due parole: solo la ricerca.
 const eDomanda = (t) => t.includes('?') || t.trim().split(/\s+/).length >= 3
-const TIPI = { nota: 'Nota', mail: 'Mail', persona: 'Persona', whatsapp: 'WhatsApp' }
+const TIPI = { nota: 'Nota', mail: 'Mail', persona: 'Persona', whatsapp: 'WhatsApp', ordine: 'Ordine' }
 // Parole delle domande che non sono nomi.
 const VUOTE = new Set(['cosa', 'che', 'chi', 'come', 'quando', 'dove', 'perché', 'per', 'con', 'sui', 'sul', 'sulla', 'della',
   'del', 'dei', 'delle', 'mi', 'aveva', 'avevo', 'detto', 'ha', 'hanno', 'una', 'uno', 'gli', 'le', 'il', 'lo', 'quale', 'quanto'])

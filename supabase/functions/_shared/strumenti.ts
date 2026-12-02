@@ -57,6 +57,15 @@ async function personeDellArea(c: Contesto, ids: string[]) {
   return new Set(righe.map((r) => r.persona_id))
 }
 
+const FABBRICHE: Record<string, string> = { marazzi: 'Marazzi', poland: 'Marazzi Poland', flaviker: 'Flaviker' }
+const DISP: Record<string, string> = { si: 'disponibile', in_parte: 'disponibile in parte', no: 'non ancora disponibile' }
+// Una conferma d'ordine come fonte: il link apre gli ordini del cliente nella pagina Ordini.
+function rigaOrdine(c: Contesto, o: any, cliente: string, dove: string) {
+  const link = `#/ordini${o.azienda_id ? '/' + o.azienda_id : ''}?f=${o.fabbrica}`
+  const n = c.fonte({ tipo: 'ordine', titolo: `${cliente} · ordine ${FABBRICHE[o.fabbrica] || ''}`, area: 'C', data: o.data, link: link + (o.numeri?.[0] ? '&n=' + o.numeri[0] : '') })
+  return `[${n}] ${giornoSolo(o.data)}${dove} ${FABBRICHE[o.fabbrica] || ''} ordine ${(o.numeri || []).join('/')}${o.riferimento ? ' (rif. ' + o.riferimento + ')' : ''}${o.disponibile && DISP[o.disponibile] ? ' — ' + DISP[o.disponibile] : ''}: ${corto(o.riepilogo || '(non ancora letta)', 400)}`
+}
+
 export const STRUMENTI: Record<string, Strumento> = {
   cerca: {
     descrizione: 'Cerca in tutto il second brain (note, mail G&C, riassunti delle persone, WhatsApp): prima per parole, poi per significato. Usalo per primo per quasi ogni domanda. Si può chiamare più volte con parole diverse.',
@@ -166,7 +175,42 @@ export const STRUMENTI: Record<string, Strumento> = {
         const n = c.fonte({ tipo: 'nota', titolo: `${nomeDi[x.azienda_id] || d.nome}${x.sezione ? ' · ' + x.sezione : ''}`, area: x.area, data: x.data || x.creata_il, link: `#/nota/${x.id}` })
         return `[${n}] ${giornoSolo(x.data || x.creata_il)}${diChi(x.azienda_id)} ${[x.mandante, x.sezione].filter(Boolean).join('/')}${x.risolto_il ? ' (risolto)' : ''}${x.contatto ? ' [' + x.contatto + ']' : ''}: ${corto(x.testo, 450)}`
       }))
+      // Conferme d'ordine (02.12.2026): dal 02.12 non fanno più note, stanno solo nella pagina Ordini.
+      if (d.area === 'C') {
+        const ordini = await chk(c.sb.from('ordini_marazzi').select('azienda_id,data,fabbrica,numeri,riferimento,riepilogo,disponibile')
+          .in('azienda_id', ids).neq('stato', 'errore').order('data', { ascending: false }).limit(15)) as any[]
+        if (ordini.length) out.push('CONFERME D\'ORDINE (dalla più recente; una stessa conferma può arrivare in più versioni):', ...ordini.map((o) => rigaOrdine(c, o, nomeDi[o.azienda_id] || d.nome, diChi(o.azienda_id))))
+      }
       return out.join('\n')
+    },
+  },
+  ordini: {
+    descrizione: 'Conferme d\'ordine Ceramex (Marazzi Group = Marazzi e Ragno, Marazzi Poland, Flaviker): cerca per cliente, numero d\'ordine, riferimento, articolo, codice o formato. Per "chi ha ordinato…", "l\'ordine 2026…", "cosa ha ordinato X", "è disponibile…". Le conferme non stanno nelle note.',
+    parametri: { testo: { type: 'string', description: 'Parole da cercare, es. "Mystone Berici", "20260512345", "Höhne 60x120"' },
+      fabbrica: { type: 'string', enum: ['marazzi', 'poland', 'flaviker'], description: 'Solo una fabbrica (facoltativo)' } },
+    richiesti: ['testo'],
+    fai: async (c, a) => {
+      if (c.area && c.area !== 'C') return 'Le conferme d\'ordine sono solo in Ceramex.'
+      const parole = String(a.testo || '').toLowerCase().split(/\s+/).filter((p) => p.length > 1).slice(0, 8)
+      if (!parole.length) return 'Testo vuoto.'
+      const fab = ['marazzi', 'poland', 'flaviker'].includes(a.fabbrica) ? a.fabbrica : null
+      const righe: any[] = []
+      for (let da = 0; ; da += 1000) {
+        let q = c.sb.from('ordini_marazzi').select('azienda_id,cliente,data,fabbrica,numeri,riferimento,riepilogo,disponibile,righe,aziende(nome)')
+          .neq('stato', 'errore').order('data', { ascending: false }).order('id').range(da, da + 999)
+        if (fab) q = q.eq('fabbrica', fab)
+        const pezzo = await chk(q) as any[]
+        righe.push(...pezzo)
+        if (pezzo.length < 1000) break
+      }
+      const trovati = righe.filter((o) => {
+        const testo = [o.aziende?.nome, o.cliente, o.riferimento, o.riepilogo, ...(o.numeri || []),
+          ...(o.righe || []).flatMap((r: any) => [r.articolo, r.codice, r.formato])].join(' ').toLowerCase()
+        return parole.every((p) => testo.includes(p))
+      })
+      if (!trovati.length) return 'Nessuna conferma d\'ordine trovata.'
+      return `Trovate ${trovati.length} conferme (dalla più recente${trovati.length > 25 ? ', ti mostro le prime 25' : ''}):\n`
+        + trovati.slice(0, 25).map((o) => rigaOrdine(c, o, o.aziende?.nome || o.cliente || 'cliente da capire', '')).join('\n')
     },
   },
   persona: {

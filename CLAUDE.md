@@ -99,7 +99,7 @@ Fatte: 1 Base, 3 Calendario, 4 Chiedi, 5 G&C (chiusa il 25.11.2026, `docs/gc.md`
 ## Indice di docs/
 | File | Leggi quando… |
 | --- | --- |
-| `docs/ceramex.md` | note clienti Ceramex, `copia-ceramex`, passo 5, Ordini Marazzi, Da seguire, Circolari, doppioni |
+| `docs/ceramex.md` | note clienti Ceramex, `copia-ceramex`, passo 5, Ordini (Marazzi, Poland, Flaviker), Da seguire, Circolari, doppioni |
 | `docs/gc.md` | clienti/cantieri G&C, `copia-gc`, `posta-gc` (info@), agente G&C |
 | `docs/privato-gemelli.md` | area Privato, gemelli, figli di Lady, liste, garanzie, vacanze scolastiche, idee parcheggiate |
 | `docs/calendario.md` | `eventi`, Google Calendar, agente calendario, inviti a call, appunti di visita |

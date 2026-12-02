@@ -338,8 +338,9 @@ function controllaCron(d: any): Problema[] {
 // 1. Una conferma data al Capo (due tocchi) rimasta 'confermata': il Capo non è partito, si è fermato a metà
 //    (esito già scritto: 'in corso'), oppure la funzione sonos non ha finito. Nel guasto solo il tipo e l'ora,
 //    MAI il testo della conferma: gli avvisi passano da WhatsApp. "Risolto" per questa chiave non si manda (notifiche).
-// 2. Ordini Marazzi 'da_leggere' da più di 3 ore, contate dalle 7 alle 18 da lunedì a sabato (la routine legge
+// 2. Conferme d'ordine (Marazzi, Marazzi Poland, Flaviker) 'da_leggere' da più di 3 ore, contate dalle 7 alle 18 da lunedì a sabato (la routine legge
 //    ogni ora di giorno; quelli della notte li legge alle 6:20). Gli ordini in 'errore' no: l'app li mostra già.
+//    Le conferme vecchie del recupero (recupero = true, 02.12.2026) no: la routine le legge dopo quelle nuove.
 // Letto a parte e protetto: se qui qualcosa va storto salta solo questo controllo, non tutto il guardiano.
 const TIPI_CONFERMA: Record<string, string> = {
   mail: 'una mail', messaggio: 'un messaggio', cancella: 'una cancellazione', gestionale: 'un cambio nel gestionale',
@@ -371,9 +372,9 @@ async function controllaAttese(adesso: number): Promise<Problema[]> {
     console.error('attese conferme', (e as Error).message)
   }
   try {
-    const ordini: { creata_il: string }[] = await conRiprova(() => rest('ordini_marazzi?select=creata_il&stato=eq.da_leggere&order=creata_il&limit=50'))
+    const ordini: { creata_il: string }[] = await conRiprova(() => rest('ordini_marazzi?select=creata_il&stato=eq.da_leggere&recupero=eq.false&order=creata_il&limit=50'))
     if (ordini.length && minutiFeriali(Date.parse(ordini[0].creata_il), adesso, 7, 18) > 180) {
-      out.push({ chiave: 'giro:ordini-lettura', titolo: 'Ci sono ordini Marazzi che l\'agente non ha ancora letto', dettaglio: `${ordini.length === 50 ? 'Almeno 50' : ordini.length} in attesa, il più vecchio è arrivato il ${quando(ordini[0].creata_il)}` })
+      out.push({ chiave: 'giro:ordini-lettura', titolo: 'Ci sono conferme d\'ordine che l\'agente non ha ancora letto', dettaglio: `${ordini.length === 50 ? 'Almeno 50' : ordini.length} in attesa, il più vecchio è arrivato il ${quando(ordini[0].creata_il)}` })
     }
   } catch (e) {
     console.error('attese ordini', (e as Error).message)
@@ -387,9 +388,9 @@ Il guardiano controlla ogni 15 minuti il sistema e ha trovato un guasto. Spiega 
 
 Com'è fatto il sistema:
 - Tre app web: Brain (il second brain), Ceramex (agente di commercio: fatture, bozze mail), G&C (gestionale forniture per interni). Due database dei gestionali Ceramex e G&C.
-- Nel Brain: funzioni automatiche chiamate dai lavori programmati (rubrica dei contatti Google, notifiche, copia delle note da Ceramex e da G&C, lettura della posta info@, ordini Marazzi, ricerca per significato, sveglie Sonos, backup su Drive la domenica notte).
+- Nel Brain: funzioni automatiche chiamate dai lavori programmati (rubrica dei contatti Google, notifiche, copia delle note da Ceramex e da G&C, lettura della posta info@, conferme d'ordine Marazzi, Marazzi Poland e Flaviker, ricerca per significato, sveglie Sonos, backup su Drive la domenica notte).
 - Agenti (routine nel cloud di claude.ai): bozze mail Ceramex, G&C, calendario, note lavoro, privato, smistatore, archiviazione mail G&C, "Da seguire", il Capo. Smistatore e G&C li sveglia il "portinaio" (funzione automatica ogni 10 minuti) solo quando c'è lavoro nuovo.
-- Chiavi del guasto: "portinaio:" = il portinaio non sveglia un agente (sveglia che non parte, agente che non ha scritto il suo giro, troppe sveglie in un giorno); "app:" = un'app non si apre; "db:" = un database non risponde; "giro:" = un lavoro o un agente è fermo o ha sbagliato l'ultimo giro ("giro:ebics-gc" = lo scarico automatico degli estratti PostFinance nel gestionale G&C: per errori di chiavi o codici della banca "Tocca Manda a Claude"; "giro:backup-gc" = il salvataggio notturno del database G&C su Google Drive: "Tocca Manda a Claude"; "giro:ordini-lettura" = la routine che legge le conferme d'ordine Marazzi è ferma: "Tocca Manda a Claude"); "capo:conferma" = una cosa rischiosa che Giovanni ha confermato al Capo con due tocchi (una mail, un messaggio…) non risulta fatta: ripeti quello che dice il dettaglio (aprire il Capo e scrivergli, oppure guardare se è già partita e poi Manda a Claude, oppure rifarla dalla pagina Sveglie) e ricorda che finché non è chiarito NON deve darla per fatta; "richieste:" = richieste agli agenti ferme; "cron:" = un lavoro programmato non parte; "http:errori" = una funzione automatica risponde con un errore; "backup" = il backup su Drive.
+- Chiavi del guasto: "portinaio:" = il portinaio non sveglia un agente (sveglia che non parte, agente che non ha scritto il suo giro, troppe sveglie in un giorno); "app:" = un'app non si apre; "db:" = un database non risponde; "giro:" = un lavoro o un agente è fermo o ha sbagliato l'ultimo giro ("giro:ebics-gc" = lo scarico automatico degli estratti PostFinance nel gestionale G&C: per errori di chiavi o codici della banca "Tocca Manda a Claude"; "giro:backup-gc" = il salvataggio notturno del database G&C su Google Drive: "Tocca Manda a Claude"; "giro:ordini-lettura" = la routine che legge le conferme d'ordine (Marazzi, Marazzi Poland, Flaviker) è ferma: "Tocca Manda a Claude"); "capo:conferma" = una cosa rischiosa che Giovanni ha confermato al Capo con due tocchi (una mail, un messaggio…) non risulta fatta: ripeti quello che dice il dettaglio (aprire il Capo e scrivergli, oppure guardare se è già partita e poi Manda a Claude, oppure rifarla dalla pagina Sveglie) e ricorda che finché non è chiarito NON deve darla per fatta; "richieste:" = richieste agli agenti ferme; "cron:" = un lavoro programmato non parte; "http:errori" = una funzione automatica risponde con un errore; "backup" = il backup su Drive.
 
 Come rispondi:
 - In italiano, 2-4 righe corte, testo semplice (niente titoli, grassetti, link).

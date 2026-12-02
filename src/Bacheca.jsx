@@ -23,7 +23,7 @@ const AGENTI = [
   { codice: 'privato', nome: 'Privato', x: 284, y: 390, aree: ['P'] },
 ]
 const DA_SOLI = [
-  { codice: 'ordini', nome: 'Ordini Marazzi' },
+  { codice: 'ordini', nome: 'Ordini' },
   { codice: 'liste', nome: 'Liste di carico' },
   { codice: 'fornitori', nome: 'Completa fornitori' },
   { codice: 'abaninja', nome: 'Copia AbaNinja' },

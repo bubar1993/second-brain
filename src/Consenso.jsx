@@ -23,20 +23,35 @@ export default function Consenso() {
   const [dati, setDati] = useState(null)
   const [errore, setErrore] = useState(id ? null : 'Richiesta senza codice.')
   const [occupato, setOccupato] = useState(false)
+  const [giaCollegato, setGiaCollegato] = useState(null)
 
   useEffect(() => {
     if (!id) return
     sb.auth.oauth.getAuthorizationDetails(id).then(({ data, error }) => {
       if (error) return setErrore(error.message)
-      // Già acconsentito prima: si torna subito a Claude (solo se è davvero Claude).
+      // Già acconsentito prima (12.12.2026, antagonista): non si torna più da soli all'app. Si mostra la pagina e
+      // Giovanni preme "Torna all'app": così un link mandato da un estraneo non basta, serve un suo tocco.
+      // Se preme Annulla, il codice nell'indirizzo non arriva mai all'app e nessun token parte.
       if (data.redirect_url && !data.authorization_id) {
-        if (sitoOk(data.redirect_url)) location.href = data.redirect_url
+        if (sitoOk(data.redirect_url)) setGiaCollegato(data.redirect_url)
         else setErrore('Richiesta da un sito sconosciuto: rifiutata.')
         return
       }
       setDati(data)
     })
   }, [id])
+
+  if (giaCollegato) return (
+    <div className="schermata consenso">
+      <h1>App AI già collegata</h1>
+      <p>Questa app ({nomeRitorno(giaCollegato)}) ha già il permesso di <b>leggere</b> il tuo second brain e il gestionale G&C.</p>
+      <p className="msg">Continua solo se hai appena premuto "Collega" in Claude o in Muse sul TUO telefono o PC. Se ti è arrivato un link da qualcuno: Annulla.</p>
+      <div className="consenso-tasti">
+        <button type="button" className="tasto-grande" onClick={() => { location.href = giaCollegato }}>Torna all'app</button>
+        <button type="button" className="tasto-piccolo" onClick={() => { location.href = '/' }}>Annulla</button>
+      </div>
+    </div>
+  )
 
   async function decidi(si) {
     setOccupato(true)
@@ -56,8 +71,9 @@ export default function Consenso() {
       {!errore && !dati && <p className="msg">Controllo la richiesta…</p>}
       {dati && (
         <>
-          <p><b>{dati.client?.name || 'Un programma'}</b> chiede di <b>leggere</b> il tuo second brain:
-            note, schede di ditte e persone, appuntamenti, promemoria, mail G&C e WhatsApp.</p>
+          <p><b>{dati.client?.name || 'Un programma'}</b> chiede di <b>leggere</b> il tuo second brain
+            (note, schede di ditte e persone, appuntamenti, promemoria, mail G&C e WhatsApp) e il gestionale G&C
+            (clienti, cantieri, offerte, fatture, pagamenti, ordini fornitore, costi e prezzi d'acquisto).</p>
           <p className="nota-piccola">Codice del programma: {dati.client?.id || dati.client?.client_id || '?'}</p>
           <p className="nota-piccola">Solo lettura: non può scrivere, cambiare o cancellare niente. Puoi scollegarlo quando vuoi dalle impostazioni dell'app (Claude o Muse).</p>
           <p className="nota-piccola">Torna a: {fidato ? nomeRitorno(dati.redirect_uri) : dati.redirect_uri}</p>

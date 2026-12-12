@@ -1,12 +1,21 @@
 import { useEffect, useState } from 'react'
 import { sb } from './supabase'
 
-// Pagina /oauth/consent: l'app Claude (connettore "Second Brain", solo lettura) chiede il permesso di leggere.
+// Pagina /oauth/consent: un'app AI (Claude o Muse di Meta, connettore "Second Brain", solo lettura) chiede il permesso di leggere.
 // Supabase manda qui con ?authorization_id=… dopo che Giovanni è entrato con l'impronta.
-// Si accetta solo se si torna a claude.ai / claude.com: qualsiasi altro sito viene rifiutato.
+// Si accetta solo se si torna a claude.ai / claude.com o all'indirizzo esatto di Muse (12.12.2026, ok di Giovanni,
+// antagonista): qualsiasi altro sito viene rifiutato.
 const SITI_OK = ['claude.ai', 'claude.com']
+const MUSE = 'https://agent.meta.ai/api/hatch/oauth/callback'
 const sitoOk = (url) => {
-  try { const h = new URL(url).hostname; return SITI_OK.some((s) => h === s || h.endsWith('.' + s)) } catch { return false }
+  try {
+    const u = new URL(url)
+    if (u.origin + u.pathname === MUSE) return true
+    return SITI_OK.some((s) => u.hostname === s || u.hostname.endsWith('.' + s))
+  } catch { return false }
+}
+const nomeRitorno = (url) => {
+  try { const u = new URL(url); return u.origin + u.pathname === MUSE ? 'agent.meta.ai (Muse di Meta)' : u.hostname } catch { return '?' }
 }
 
 export default function Consenso() {
@@ -42,17 +51,18 @@ export default function Consenso() {
   const fidato = dati && sitoOk(dati.redirect_uri)
   return (
     <div className="schermata consenso">
-      <h1>Collegare l'app Claude?</h1>
+      <h1>Collegare un'app AI?</h1>
       {errore && <p className="msg rosso">{errore}</p>}
       {!errore && !dati && <p className="msg">Controllo la richiesta…</p>}
       {dati && (
         <>
           <p><b>{dati.client?.name || 'Un programma'}</b> chiede di <b>leggere</b> il tuo second brain:
             note, schede di ditte e persone, appuntamenti, promemoria, mail G&C e WhatsApp.</p>
-          <p className="nota-piccola">Solo lettura: non può scrivere, cambiare o cancellare niente. Puoi scollegarlo quando vuoi dalle impostazioni dell'app Claude.</p>
-          <p className="nota-piccola">Torna a: {new URL(dati.redirect_uri).hostname}</p>
-          <p className="msg">Consenti solo se l'hai appena chiesto tu dall'app Claude. Se ti è arrivato un link da qualcuno: Rifiuta.</p>
-          {!fidato && <p className="msg rosso">Questo indirizzo non è claude.ai: la richiesta non si può accettare.</p>}
+          <p className="nota-piccola">Codice del programma: {dati.client?.id || dati.client?.client_id || '?'}</p>
+          <p className="nota-piccola">Solo lettura: non può scrivere, cambiare o cancellare niente. Puoi scollegarlo quando vuoi dalle impostazioni dell'app (Claude o Muse).</p>
+          <p className="nota-piccola">Torna a: {fidato ? nomeRitorno(dati.redirect_uri) : dati.redirect_uri}</p>
+          <p className="msg">Consenti solo se hai appena premuto "Collega" in Claude o in Muse sul TUO telefono o PC. Se ti è arrivato un link da qualcuno: Rifiuta.</p>
+          {!fidato && <p className="msg rosso">Questo indirizzo non è né Claude né Muse: la richiesta non si può accettare.</p>}
           <div className="consenso-tasti">
             <button type="button" className="tasto-grande" disabled={occupato || !fidato} onClick={() => decidi(true)}>Consenti</button>
             <button type="button" className="tasto-piccolo" disabled={occupato} onClick={() => decidi(false)}>Rifiuta</button>

@@ -1,6 +1,6 @@
-// Connettore "Second Brain" per l'app Claude (claude.ai e telefono), SOLO LETTURA.
+// Connettore "Second Brain" per l'app Claude (claude.ai e telefono) e, dal 12.12.2026, per Muse di Meta. SOLO LETTURA.
 // Server MCP (Streamable HTTP, risposte JSON) protetto dal server OAuth 2.1 di Supabase Auth:
-// Claude ottiene un token dopo che Giovanni consente nella pagina /oauth/consent dell'app (con l'impronta).
+// l'app AI ottiene un token dopo che Giovanni consente nella pagina /oauth/consent dell'app (con l'impronta).
 // Ogni lettura passa dal client con il token di Giovanni, quindi valgono le regole RLS; in più le regole
 // "solo lettura per i connettori" (migrazione mcp_solo_lettura) bloccano ogni scrittura fatta con questi token.
 // Deploy: --no-verify-jwt (il token lo controlla questa funzione, così si può rispondere 401 con l'indirizzo dei metadati).

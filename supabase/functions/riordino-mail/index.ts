@@ -157,18 +157,22 @@ async function leggiCeramex(r: Record<string, any>) {
     return {
       da: h('from'), a: h('to'), data: h('date'), oggetto: h('subject'),
       testo: pulito(piano ? decodifica(piano.body.data) : html ? daHtml(decodifica(html.body.data)) : m.snippet || ''),
+      // Il riferimento è il partId: l'attachmentId di Gmail cambia a ogni lettura (13.12.2026, "Allegato non trovato").
       allegati: tutte.filter((p) => p.filename && p.body?.attachmentId)
-        .map((p) => ({ rif: `${m.id}/${p.body.attachmentId}`, nome: p.filename, tipo: p.mimeType, kb: kb(p.body.size || 0) })),
+        .map((p) => ({ rif: `${m.id}/${p.partId}`, nome: p.filename, tipo: p.mimeType, kb: kb(p.body.size || 0) })),
     }
   })
   return { messaggi }
 }
 async function allegatoCeramex(r: Record<string, any>, rif: string) {
-  const [mid, aid] = rif.split('/')
+  const [mid, quale] = rif.split('/')
   const token = await accessoGmail()
   const thread = await gmail(token, `threads/${r.gmail_thread_id}?format=full`)
-  const p = (thread?.messages || []).filter((m: any) => m.id === mid).flatMap((m: any) => parti(m.payload)).find((x: any) => x.body?.attachmentId === aid)
+  // Si cerca per partId (stabile); l'attachmentId si prende fresco da questa lettura.
+  const p = (thread?.messages || []).filter((m: any) => m.id === mid).flatMap((m: any) => parti(m.payload))
+    .find((x: any) => x.body?.attachmentId && (x.partId === quale || x.body.attachmentId === quale))
   if (!p) throw new Error('Allegato non trovato')
+  const aid = p.body.attachmentId
   if ((p.body.size || 0) > MAX_ALLEGATO) throw new Error('Allegato troppo grande: aprilo da Gmail')
   const a = await gmail(token, `messages/${mid}/attachments/${encodeURIComponent(aid)}`)
   return { nome: p.filename, tipo: p.mimeType || 'application/octet-stream', dati: daBase64url(a.data) }

@@ -586,6 +586,9 @@ a.riga:active, button.riga:active { background: rgba(255, 255, 255, 0.04); }
 .chip.tasto-agente:not(.attivo) { color: var(--giallo); border-color: rgba(255, 214, 102, 0.35); }
 .tasto-grande.tasto-manda { min-height: 48px; font-size: 16px; flex: 1; }
 .motivo-riordino { white-space: normal; color: var(--testo); }
+/* "Hai già risposto" (13.12.2026): verde; giallo se poi è arrivato altro. */
+.gia-risposto { white-space: normal; color: #5fd68a; font-weight: 600; }
+.gia-risposto.poi { color: var(--giallo); }
 .mail-letta { gap: 12px; }
 .messaggio-letto { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: 14px; background: rgba(255, 255, 255, 0.04); border: 1px solid var(--bordo); }
 .messaggio-letto p { margin: 0; }

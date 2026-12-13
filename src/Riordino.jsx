@@ -206,6 +206,25 @@ export function Riordino() {
     return { righe, spostate, ultima }
   }, [area])
 
+  // "Hai già risposto" (13.12.2026): chiede alla casella se hai già risposto, anche da Thunderbird, dal telefono o da Gmail.
+  // Si chiede solo quando cambiano le mail in elenco (non a ogni rilettura dei 20 secondi). Se non risponde, niente scritta.
+  const [giaRisposto, setGiaRisposto] = useState({})
+  const idsElenco = (dati?.righe || []).map((r) => r.id).sort().join(',')
+  useEffect(() => {
+    if (!idsElenco) return
+    let vivo = true
+    chiama('riordino-mail', { azione: 'risposte', ids: idsElenco.split(',') })
+      .then((x) => { if (vivo) setGiaRisposto(x.risposte || {}) })
+      .catch(() => {})
+    return () => { vivo = false }
+  }, [idsElenco])
+  const scrittaRisposto = (x) => {
+    if (!x) return ''
+    const data = x.quando ? ` ${quando(x.quando, true)}` : ''
+    const cosa = x.inoltro ? 'inoltrata' : 'risposto'
+    return x.poi ? `↩ Hai ${cosa}${data}, poi ti hanno riscritto` : `↩ Hai già ${cosa}${data}`
+  }
+
   // Le risposte degli agenti che vedi qui sotto le mail contano come lette (spengono la notifica di Agenti).
   useEffect(() => {
     const ids = Object.values(dati?.ultima || {}).filter((q) => q.risposta && !q.vista_il).map((q) => q.id)
@@ -455,6 +474,9 @@ export function Riordino() {
             {r.dubbio && <span className="riga-meta dubbio">❓ {r.dubbio}</span>}
             {r.esito?.startsWith('Non spostata') && <span className="riga-meta rosso">{r.esito}</span>}
             {/^(Risposta|Inoltrata)/.test(r.esito || '') && <span className="riga-meta">✓ {r.esito}</span>}
+            {giaRisposto[r.id] && !/^Risposta/.test(r.esito || '') && (
+              <span className={'riga-meta gia-risposto' + (giaRisposto[r.id].poi ? ' poi' : '')}>{scrittaRisposto(giaRisposto[r.id])}</span>
+            )}
             {q && (
               <span className={'riga-meta risposta-agente' + (lavora ? ' attesa' : '')}>
                 Tu: «{paroleDi(q)}»

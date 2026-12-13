@@ -14,6 +14,8 @@
 //         Tutte e due accettano a, cc, ccn: [mail] scelti da Giovanni (17.10.2026); i Ccn non si vedono nella mail.
 //         info@ parte da SMTP Hostpoint con la copia in "Sent"; Ceramex dalla Gmail (stessa conversazione). L'app chiede due tocchi.
 //         Con prova: true (anche col token della copia, per i controlli) prepara la mail e dice cosa manderebbe, senza mandarla.
+//         { azione: 'risposte', ids } → per ogni mail, se Giovanni ha già risposto (anche fuori dall'app) e quando (13.12.2026).
+//         Solo lettura; col token della copia si può provare.
 import { ImapFlow } from 'npm:imapflow@1.0.171'
 import PostalMime from 'npm:postal-mime@2.4.3'
 import nodemailer from 'npm:nodemailer@6.9.16'
@@ -342,6 +344,99 @@ async function rispondiOInoltra(r: Record<string, any>, tipo: 'rispondi' | 'inol
   }
 }
 
+// --- "Hai già risposto" (13.12.2026, richiesta di Giovanni) ---
+// Solo lettura: dice per ogni mail del Riordino se Giovanni ha già risposto, anche da Thunderbird, dal telefono o da Gmail.
+// info@: una mail in "Sent" con In-Reply-To/References uguale alla mail, oppure il segno "risposto" (\Answered) sulla mail.
+// Gmail: un messaggio inviato (etichetta SENT) nella conversazione; "poi" = dopo è arrivato ancora qualcosa.
+// Un inoltro (Fwd:, I:, WG:…) non è una risposta: si dice "Hai inoltrato".
+type Risposto = { quando: string | null, poi?: boolean, inoltro?: boolean }
+const MAX_RISPOSTE = 300
+const eInoltro = (oggetto: unknown) => /^\s*(fwd?|wg|i|tr|rv|enc)\s*:/i.test(String(oggetto || ''))
+
+async function risposteGC(righe: Record<string, any>[], fuori: Record<string, Risposto>) {
+  const password = Deno.env.get('GC_MAIL_PASSWORD')
+  if (!password) throw new Error('manca la password della casella (GC_MAIL_PASSWORD)')
+  // Le mail in Posta inviata sono già sue: lì non serve.
+  const daGuardare = righe.filter((r) => r.message_id && String(r.cartella_da || 'INBOX') !== 'Sent')
+  if (!daGuardare.length) return
+  const chiave = (x: string) => senzaParentesi(x).toLowerCase()
+  const date = daGuardare.map((r) => new Date(r.data_email || Date.now()).getTime()).filter((t) => !isNaN(t))
+  const dal = new Date(Math.min(...date, Date.now()) - 2 * 86400e3)
+  const imap = new ImapFlow({ host: 'imap.mail.hostpoint.ch', port: 993, secure: true, auth: { user: IO, pass: password }, logger: false })
+  await imap.connect()
+  try {
+    // 1) Posta inviata: a quale mail risponde ognuna (prima risposta per mail).
+    // Per ogni mail: la prima risposta e, a parte, il primo inoltro.
+    const inviate = new Map<string, string>()
+    const inoltrate = new Map<string, string>()
+    let lock = await imap.getMailboxLock('Sent', { readOnly: true })
+    try {
+      for await (const m of imap.fetch({ since: dal }, { envelope: true, internalDate: true, headers: ['references'] })) {
+        const quando = new Date(m.envelope?.date || m.internalDate || 0).toISOString()
+        const rif = new Set<string>()
+        if (m.envelope?.inReplyTo) for (const x of String(m.envelope.inReplyTo).match(/<[^>]+>/g) || [m.envelope.inReplyTo]) rif.add(chiave(x))
+        for (const x of (m.headers ? new TextDecoder().decode(m.headers) : '').match(/<[^>]+>/g) || []) rif.add(chiave(x))
+        const dove = eInoltro(m.envelope?.subject) ? inoltrate : inviate
+        for (const k of rif) if (!dove.has(k) || dove.get(k)! > quando) dove.set(k, quando)
+      }
+    } finally {
+      lock.release()
+    }
+    // 2) Il segno "risposto" sulla mail stessa, nella sua cartella (senza segnarla come letta).
+    const marcate = new Set<string>()
+    for (const da of new Set(daGuardare.map((r) => String(r.cartella_da || 'INBOX')))) {
+      try {
+        lock = await imap.getMailboxLock(da, { readOnly: true })
+      } catch (_) { continue } // cartella sparita: resta solo la Posta inviata
+      try {
+        for await (const m of imap.fetch({ since: dal, answered: true }, { envelope: true })) {
+          if (m.envelope?.messageId) marcate.add(chiave(m.envelope.messageId))
+        }
+      } catch (_) { /* il server non regge la ricerca: resta solo la Posta inviata */ } finally {
+        lock.release()
+      }
+    }
+    for (const r of daGuardare) {
+      const k = chiave(r.message_id)
+      if (inviate.has(k)) fuori[r.id] = { quando: inviate.get(k)! }
+      else if (marcate.has(k)) fuori[r.id] = { quando: null }
+      else if (inoltrate.has(k)) fuori[r.id] = { quando: inoltrate.get(k)!, inoltro: true }
+    }
+  } finally {
+    await imap.logout().catch(() => {})
+  }
+}
+
+async function risposteCeramex(righe: Record<string, any>[], fuori: Record<string, Risposto>) {
+  const conThread = righe.filter((r) => r.gmail_thread_id)
+  if (!conThread.length) return
+  const token = await accessoGmail()
+  // Poche alla volta, per non farsi fermare da Gmail.
+  for (let i = 0; i < conThread.length; i += 8) {
+    await Promise.all(conThread.slice(i, i + 8).map(async (r) => {
+      try {
+        const thread = await gmail(token, `threads/${r.gmail_thread_id}?format=metadata&metadataHeaders=Subject`)
+        const vere = (thread?.messages || []).filter((m: any) => !(m.labelIds || []).includes('DRAFT'))
+        const mia = (m: any) => (m.labelIds || []).includes('SENT')
+        const altre = vere.filter((m: any) => !mia(m))
+        if (!altre.length) return // conversazione scritta solo da lui
+        const ora = (m: any) => Number(m.internalDate)
+        const primaArrivata = Math.min(...altre.map(ora))
+        const ultimaArrivata = Math.max(...altre.map(ora))
+        // Solo i suoi messaggi dopo il primo arrivato (se ha scritto lui per primo, quello non è una risposta).
+        const dopo = vere.filter((m: any) => mia(m) && ora(m) > primaArrivata)
+        const oggetto = (m: any) => (m.payload?.headers || []).find((h: any) => h.name.toLowerCase() === 'subject')?.value
+        const risposte = dopo.filter((m: any) => !eInoltro(oggetto(m)))
+        const scelte = risposte.length ? risposte : dopo
+        if (!scelte.length) return
+        const ultimaMia = Math.max(...scelte.map(ora))
+        fuori[r.id] = { quando: new Date(ultimaMia).toISOString(), ...(ultimaArrivata > ultimaMia ? { poi: true } : {}),
+          ...(risposte.length ? {} : { inoltro: true }) }
+      } catch (_) { /* una conversazione che non si legge non ferma le altre */ }
+    }))
+  }
+}
+
 type Esito = { spostate: number, sparite: number, errori: string[] }
 
 async function spostaCeramex(righe: Record<string, any>[], scelte: Map<string, string | undefined>, esito: Esito) {
@@ -454,7 +549,8 @@ Deno.serve(async (req: Request) => {
 
   // Solo Giovanni. Col token della copia solo le prove di "rispondi"/"inoltra" (non manda niente).
   const copia = Deno.env.get('COPIA_TOKEN')
-  const prova = !!copia && req.headers.get('x-copia-token') === copia && corpo.prova === true && ['rispondi', 'inoltra'].includes(azione)
+  const prova = !!copia && req.headers.get('x-copia-token') === copia &&
+    ((corpo.prova === true && ['rispondi', 'inoltra'].includes(azione)) || azione === 'risposte')
   if (!prova) {
     const jwt = (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '')
     const u = await fetch(`${SUPABASE_URL}/auth/v1/user`, { headers: { apikey: SERVICE_ROLE_KEY, Authorization: `Bearer ${jwt}` } })
@@ -471,6 +567,20 @@ Deno.serve(async (req: Request) => {
     } catch (e) {
       return risposta({ errore: String((e as Error)?.message || e).slice(0, 300) }, 502)
     }
+  }
+
+  if (azione === 'risposte') {
+    const ids = (Array.isArray(corpo.ids) ? corpo.ids : []).map(String).filter((x: string) => /^[0-9a-f-]{36}$/.test(x)).slice(0, MAX_RISPOSTE)
+    if (!ids.length) return risposta({ risposte: {} })
+    const righe = await rest(`riordino_mail?id=in.(${ids.join(',')})&select=id,casella,cartella_da,message_id,gmail_thread_id,data_email`) as Record<string, any>[]
+    const fuori: Record<string, Risposto> = {}
+    const avvisi: string[] = []
+    // Le due caselle insieme; se una non risponde, l'altra vale lo stesso.
+    await Promise.all([
+      risposteGC(righe.filter((r) => (r.casella || 'gc') === 'gc'), fuori).catch((e) => { avvisi.push(`info@: ${String(e?.message || e).slice(0, 150)}`) }),
+      risposteCeramex(righe.filter((r) => r.casella === 'ceramex'), fuori).catch((e) => { avvisi.push(`Gmail: ${String(e?.message || e).slice(0, 150)}`) }),
+    ])
+    return risposta({ risposte: fuori, ...(avvisi.length ? { avvisi } : {}) })
   }
 
   if (azione === 'leggi' || azione === 'allegato') {

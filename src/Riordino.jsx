@@ -207,17 +207,19 @@ export function Riordino() {
   }, [area])
 
   // "Hai già risposto" (13.12.2026): chiede alla casella se hai già risposto, anche da Thunderbird, dal telefono o da Gmail.
-  // Si chiede solo quando cambiano le mail in elenco (non a ogni rilettura dei 20 secondi). Se non risponde, niente scritta.
+  // Si chiede all'apertura e poi solo per le mail nuove in elenco: dopo uno spostamento non si richiede niente
+  // (13.12.2026: richiederle tutte frenava Gmail e lo spostamento dopo falliva). Se non risponde, niente scritta.
   const [giaRisposto, setGiaRisposto] = useState({})
+  const [chieste] = useState(() => new Set())
   const idsElenco = (dati?.righe || []).map((r) => r.id).sort().join(',')
   useEffect(() => {
-    if (!idsElenco) return
-    let vivo = true
-    chiama('riordino-mail', { azione: 'risposte', ids: idsElenco.split(',') })
-      .then((x) => { if (vivo) setGiaRisposto(x.risposte || {}) })
-      .catch(() => {})
-    return () => { vivo = false }
-  }, [idsElenco])
+    const nuove = idsElenco ? idsElenco.split(',').filter((id) => !chieste.has(id)) : []
+    if (!nuove.length) return
+    nuove.forEach((id) => chieste.add(id))
+    chiama('riordino-mail', { azione: 'risposte', ids: nuove })
+      .then((x) => setGiaRisposto((g) => ({ ...g, ...(x.risposte || {}) })))
+      .catch(() => nuove.forEach((id) => chieste.delete(id)))
+  }, [idsElenco, chieste])
   const scrittaRisposto = (x) => {
     if (!x) return ''
     const data = x.quando ? ` ${quando(x.quando, true)}` : ''

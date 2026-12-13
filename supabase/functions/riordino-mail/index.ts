@@ -71,12 +71,21 @@ async function accessoGmail() {
   if (!t.access_token) throw new Error(`collegamento Gmail non valido (${t.error || r.status}): va rifatto dal PC`)
   return t.access_token as string
 }
+// Gmail risponde 403 o 429 anche quando si fanno troppe richieste insieme (13.12.2026: dopo uno spostamento il controllo
+// "Hai già risposto" e lo spostamento si sono pestati i piedi): allora si aspetta e si riprova. Il messaggio
+// "va rifatto il collegamento" solo se manca davvero il permesso.
 async function gmail(token: string, percorso: string, init: RequestInit = {}) {
-  const r = await fetch(`${GMAIL}/${percorso}`, { ...init, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' } })
-  if (r.status === 404) return null
-  if (r.status === 403) throw new Error('Gmail non dà il permesso di spostare: va rifatto il collegamento dal PC (permesso "modifica")')
-  if (!r.ok) throw new Error(`Gmail ${r.status}: ${(await r.text()).slice(0, 200)}`)
-  return r.json()
+  for (let prova = 0; ; prova++) {
+    const r = await fetch(`${GMAIL}/${percorso}`, { ...init, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' } })
+    if (r.status === 404) return null
+    if (r.ok) return r.json()
+    const testo = await r.text()
+    const troppe = r.status === 429 || (r.status === 403 && /rate ?limit|ratelimit|quota|too many/i.test(testo))
+    if (troppe && prova < 4) { await new Promise((ok) => setTimeout(ok, 1000 * 2 ** prova)); continue }
+    if (troppe) throw new Error('Gmail ha ricevuto troppe richieste: riprova tra un minuto')
+    if (r.status === 403 && /insufficient|scope|permission/i.test(testo)) throw new Error('Gmail non dà il permesso di spostare: va rifatto il collegamento dal PC (permesso "modifica")')
+    throw new Error(`Gmail ${r.status}: ${testo.slice(0, 200)}`)
+  }
 }
 const etichetteUtente = async (token: string) =>
   ((await gmail(token, 'labels'))?.labels || []).filter((l: any) => l.type === 'user') as { id: string, name: string }[]
@@ -415,9 +424,10 @@ async function risposteCeramex(righe: Record<string, any>[], fuori: Record<strin
   const conThread = righe.filter((r) => r.gmail_thread_id)
   if (!conThread.length) return
   const token = await accessoGmail()
-  // Poche alla volta, per non farsi fermare da Gmail.
-  for (let i = 0; i < conThread.length; i += 8) {
-    await Promise.all(conThread.slice(i, i + 8).map(async (r) => {
+  // Poche alla volta e con una pausa, per non farsi fermare da Gmail (che frenerebbe anche gli spostamenti).
+  for (let i = 0; i < conThread.length; i += 4) {
+    if (i) await new Promise((ok) => setTimeout(ok, 400))
+    await Promise.all(conThread.slice(i, i + 4).map(async (r) => {
       try {
         const thread = await gmail(token, `threads/${r.gmail_thread_id}?format=metadata&metadataHeaders=Subject`)
         const vere = (thread?.messages || []).filter((m: any) => !(m.labelIds || []).includes('DRAFT'))

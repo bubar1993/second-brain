@@ -134,7 +134,8 @@ Stile, Oggi, Aggiungi, Chiedi, Dentro, schede persona, Quaderno, Bozze, Riordino
 ### "Hai già risposto" nel Riordino (13.12.2026, richiesta di Giovanni)
 - Ogni scheda dice se Giovanni ha già risposto, anche da Thunderbird, dal telefono o da Gmail: verde "↩ Hai già risposto il …", giallo "↩ Hai risposto il …, poi ti hanno riscritto"; "inoltrata" se c'è solo un inoltro (oggetto Fwd/I/WG/TR/RV/ENC). Non compare se c'è già "✓ Risposta mandata" dall'app.
 - `riordino-mail` azione `risposte` (ids, max 300; solo lettura; si prova col copia_token). info@: Posta inviata dal giorno della mail più vecchia (In-Reply-To/References = message_id della mail), poi il segno `\Answered` nella sua cartella (senza data); le righe di "Sent" non si guardano. Gmail: messaggi SENT della conversazione dopo il primo arrivato (`format=metadata`, 8 alla volta).
-- L'app la chiede solo quando cambia l'elenco delle mail (non nelle riletture ogni 20 s); se non risponde, niente scritta. Prova del 13.12: 24 mail riconosciute su 111.
+- L'app la chiede all'apertura e poi solo per le mail nuove in elenco (mai dopo uno spostamento); se non risponde, niente scritta. Gmail: 4 conversazioni alla volta con 0,4 s di pausa. Prova del 13.12: 24 mail riconosciute su 111.
+- 13.12 sera: la prima versione richiedeva tutto dopo ogni spostamento, Gmail frenava (403 "troppe richieste") e lo spostamento dopo falliva con "va rifatto il collegamento". Ora `gmail()` in `riordino-mail` aspetta e riprova su 403/429 per troppe richieste; "va rifatto il collegamento" solo se manca davvero il permesso.
 - Limite: una risposta scritta come mail nuova (non con "Rispondi") non si riconosce.
 
 ### Traduci in italiano nel Riordino (16.11.2026, ok di Giovanni; piano controllato dall'antagonista)

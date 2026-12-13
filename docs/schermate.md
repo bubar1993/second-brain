@@ -145,6 +145,12 @@ Stile, Oggi, Aggiungi, Chiedi, Dentro, schede persona, Quaderno, Bozze, Riordino
 - La traduzione resta sul dispositivo (localStorage `traduzione:<impronta del testo>`; non quelle veloci): riaprendo la mail non si paga. Niente tabella. Rispondi e Inoltra citano sempre l'originale (lo rilegge `riordino-mail`). Allegati non tradotti (idea parcheggiata).
 - Prove del 16.11 (col copia_token e `prova: true`): tedesco, inglese, francese, mail già italiana, mail con istruzione nascosta (tradotta, non eseguita), IBAN e prezzi intatti. Costo: 0,003–0,01 $ una mail corta, ~0,05 $ un inoltro lungo (8'500 caratteri, meno di 75 s).
 
+### Tradurre la propria risposta (13.12.2026, richiesta di Giovanni)
+- Nel riquadro Rispondi/Inoltra, sotto il testo: "Scrivi in italiano, poi traduci in: Tedesco · Francese · Inglese" (`LINGUE_RISPOSTA`, `traduciRisposta` in `Riordino.jsx`). Il testo diventa tradotto nello stesso riquadro e si può correggere; "Torna all'italiano" rimette quello scritto. Cambiando lingua si traduce sempre dall'italiano (`trad.italiano`).
+- Acceso il tasto della lingua di chi ha scritto (`linguaDi`: dalla mail aperta con Leggi o dalla prova di `riordino-mail`). Si traduce solo sopra la firma (riga `____`, Ceramex); "Cordiali saluti" diventa "Freundliche Grüsse"; la mail citata la aggiunge la funzione all'invio, in originale.
+- Funzione `traduci` con `verso` ('de-CH' | 'fr' | 'en'): stessi crediti, tetti e modelli della traduzione in italiano; controllo dei numeri ("Controlla i numeri prima di mandarla"). Max 6'000 caratteri.
+- Regole di stile = quelle scritte da Giovanni nel componente "Traduttore Mail" di Thunderbird (B1, frasi corte, punteggiatura semplice, saluti fissi, Platten/Offerte/Muster, carrelage/offre…, nomi di serie non tradotti), copiate il 13.12.2026 in `STILE_GIOVANNI`: se le cambia in Thunderbird vanno ricopiate. Prove del 13.12: tedesco e francese (tu) corretti, ~0,6 centesimi l'una.
+
 ### Destinatari di Rispondi e Inoltra (17.10.2026, richiesta di Giovanni)
 - Campi **A**, e con "+ Cc / Ccn" anche **Cc** e **Ccn** (`CampoIndirizzi` in `Riordino.jsx`): ogni indirizzo è una pastiglia con la ✕; quanti se ne vuole. Un indirizzo scritto a mano entra con virgola, spazio, Invio o uscendo dal campo.
 - Dalla seconda lettera propone fino a 6 nomi con la mail (`cercaIndirizzi`: `persone` nome/cognome/email + `rubrica` nome/cognome/ditta), prima chi comincia con quelle lettere.

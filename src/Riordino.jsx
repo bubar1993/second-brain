@@ -125,6 +125,26 @@ function salvaTraduzione(t, v) {
   try { localStorage.setItem(chiaveTraduzione(t), JSON.stringify({ ...v, il: Date.now() })) } catch { /* senza memoria va lo stesso */ }
 }
 
+// Tradurre la propria risposta (13.12.2026, richiesta di Giovanni): scrive in italiano, tocca la lingua e il testo diventa
+// tradotto nello stesso riquadro, con le sue regole di stile del Traduttore Mail di Thunderbird (funzione `traduci`, verso).
+// Si traduce solo il testo sopra la firma (riga ____); la mail citata la aggiunge la funzione all'invio e resta com'è.
+const LINGUE_RISPOSTA = [{ id: 'de-CH', nome: 'Tedesco' }, { id: 'fr', nome: 'Francese' }, { id: 'en', nome: 'Inglese' }]
+const PAROLE_LINGUA = {
+  'de-CH': new Set('der die das und ist mit für nicht ich sie wir ein eine den dem auf zu von bitte danke gruss grüsse freundliche freundlichen guten tag ihre ihr wie können haben'.split(' ')),
+  fr: new Set('le la les et est avec pour nous vous une des merci bonjour cordialement salutations je votre vos sont pas dans sur'.split(' ')),
+  en: new Set('the and is are with for not you we to of this that please thanks regards best kind dear your have will'.split(' ')),
+}
+// La lingua di chi ha scritto (dal testo della sua mail): quella col tasto acceso. Nel dubbio nessuna.
+function linguaDi(testo) {
+  const parole = String(testo || '').toLowerCase().match(/\p{L}+/gu) || []
+  const conti = Object.entries(PAROLE_LINGUA).map(([id, set]) => [id, parole.filter((p) => set.has(p)).length]).sort((a, b) => b[1] - a[1])
+  return conti[0][1] >= 4 && conti[0][1] > conti[1][1] * 2 ? conti[0][0] : null
+}
+function dividiFirma(testo) {
+  const m = /\n_{5,}[\s\S]*$/.exec(testo)
+  return m ? { corpo: testo.slice(0, m.index), firma: testo.slice(m.index) } : { corpo: testo, firma: '' }
+}
+
 // Il testo di un messaggio letto, con "Traduci in italiano" / "Mostra originale".
 // conversazione = più messaggi Gmail: la parte citata sotto si toglie (i messaggi di prima si traducono da soli).
 function TestoMail({ m, conversazione }) {
@@ -284,19 +304,49 @@ export function Riordino() {
     if (scrive?.id === r.id && scrive.tipo === tipo) { setScrive(null); return }
     const casella = r.casella || 'gc'
     const testo = `\n\n${FIRMA[casella]}`
-    setScrive({ id: r.id, tipo, testo, a: [], cc: [], ccn: [], copie: false, tutti: false, prima: null })
+    // La lingua suggerita per tradurre: quella della mail aperta con "Leggi", se c'è.
+    const aperti = letta?.id === r.id ? letta.dati?.messaggi || [] : []
+    const suggerita = linguaDi(aperti.map((m) => m.testo).join('\n'))
+    setScrive({ id: r.id, tipo, testo, a: [], cc: [], ccn: [], copie: false, tutti: false, prima: null, suggerita, trad: null })
     setRisponde(null)
     setAperta(null)
     if (tipo !== 'rispondi') return
     try {
       // Chi ti ha scritto entra già in A; chi era in copia si aggiunge con "Rispondi a tutti". Si può togliere e aggiungere.
       const p = await chiama('riordino-mail', { azione: 'rispondi', id: r.id, testo: FIRMA[casella], tutti: true, prova: true })
+      // La prova contiene la mail a cui rispondi (citata): da lì la lingua, se "Leggi" non era aperto.
+      const daProva = linguaDi(p.testo)
       setScrive((s) => (s?.id === r.id && s.tipo === tipo
-        ? { ...s, prima: { a: p.a, cc: p.cc }, a: [...p.a.map((mail) => ({ mail })), ...s.a.filter((x) => !p.a.includes(x.mail))] } : s))
+        ? { ...s, suggerita: s.suggerita || daProva, prima: { a: p.a, cc: p.cc }, a: [...p.a.map((mail) => ({ mail })), ...s.a.filter((x) => !p.a.includes(x.mail))] } : s))
     } catch (e) {
       setScrive((s) => (s?.id === r.id ? { ...s, prima: { errore: messaggioErrore(e) } } : s))
     }
   }
+  // Traduce il testo scritto in italiano. Cambiando lingua si riparte sempre dall'italiano (mai traduzione di traduzione).
+  async function traduciRisposta(r, lingua) {
+    const s = scrive
+    if (s.traduce) return
+    // trad c'è solo dopo una traduzione riuscita: trad.italiano è sempre il testo scritto da Giovanni.
+    const italiano = s.trad ? s.trad.italiano : s.testo
+    const { corpo, firma } = dividiFirma(italiano)
+    if (!corpo.trim() || corpo.trim() === FIRMA.gc) return avvisa('Scrivi prima il testo in italiano')
+    due.disarma()
+    setScrive({ ...s, traduce: lingua, tradErrore: null })
+    try {
+      const x = await chiama('traduci', { testo: corpo, verso: lingua })
+      if (x.errore) throw new Error(x.errore)
+      const tradotto = firma ? `${x.testo}\n${firma}` : x.testo
+      setScrive((q) => (q?.id === r.id
+        ? { ...q, traduce: null, testo: tradotto, cambiato: true, trad: { lingua, italiano, tradotto, avvisi: x.avvisi || [], veloce: x.veloce } } : q))
+    } catch (e) {
+      setScrive((q) => (q?.id === r.id ? { ...q, traduce: null, tradErrore: messaggioErrore(e) } : q))
+    }
+  }
+  function tornaItaliano() {
+    due.disarma()
+    setScrive((s) => ({ ...s, testo: s.trad.italiano, trad: null }))
+  }
+
   const cambiaDest = (campo, v) => { due.disarma(); setScrive((s) => ({ ...s, [campo]: v, cambiato: true })) }
   function rispondiATutti(si) {
     due.disarma()
@@ -557,10 +607,29 @@ export function Riordino() {
             {!scrive.copie
               ? <button type="button" className="tasto-link" onClick={() => setScrive({ ...scrive, copie: true })}>+ Cc / Ccn</button>
               : <p className="nota-piccola">Ccn: ricevono la mail ma gli altri non li vedono.</p>}
-            <textarea rows={6} value={scrive.testo} autoFocus={scrive.tipo === 'rispondi'}
+            <textarea rows={6} value={scrive.testo} autoFocus={scrive.tipo === 'rispondi'} readOnly={!!scrive.traduce}
               onFocus={(e) => { if (!scrive.cambiato) e.target.setSelectionRange(0, 0) }}
               onChange={(e) => { due.disarma(); setScrive({ ...scrive, testo: e.target.value, cambiato: true }) }}
               placeholder={scrive.tipo === 'rispondi' ? 'Scrivi la risposta' : 'Scrivi due righe (facoltativo) sopra la mail inoltrata'} />
+            {/* Traduci la risposta (13.12.2026): acceso il tasto della lingua di chi ha scritto; si riparte sempre dall'italiano. */}
+            <div className="chips traduci-risposta">
+              <span className="riga-meta">{scrive.trad ? 'Tradotta. Cambia lingua:' : 'Scrivi in italiano, poi traduci in:'}</span>
+              {LINGUE_RISPOSTA.map((l) => (
+                <button key={l.id} type="button" disabled={!!scrive.traduce}
+                  className={'chip piccolo' + ((scrive.trad ? scrive.trad.lingua === l.id : scrive.suggerita === l.id) ? ' attivo' : '')}
+                  onClick={() => traduciRisposta(r, l.id)}>
+                  {scrive.traduce === l.id ? 'Traduco…' : l.nome}
+                </button>
+              ))}
+              {scrive.trad && (
+                <button type="button" className="chip piccolo" disabled={!!scrive.traduce} onClick={tornaItaliano}>
+                  {scrive.testo === scrive.trad.tradotto ? 'Torna all\'italiano' : 'Torna all\'italiano (perdi le correzioni)'}
+                </button>
+              )}
+            </div>
+            {scrive.tradErrore && <p className="msg errore">{scrive.tradErrore}</p>}
+            {scrive.trad?.avvisi?.map((a) => <p key={a} className="msg errore">{a}</p>)}
+            {scrive.trad?.veloce && <p className="nota-piccola">Traduzione veloce: crediti AI del mese quasi finiti, rileggila bene.</p>}
             <p className="nota-piccola">
               {scrive.tipo === 'rispondi' ? 'Sotto aggiungo la mail a cui rispondi.' : 'Sotto aggiungo la mail con i suoi allegati.'}
               {' '}Parte da {r.casella === 'ceramex' ? 'giovannifabris@ceramex.ch' : 'info@homeconcepts.ch'}.

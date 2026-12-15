@@ -24,10 +24,11 @@ Passi:
    Se non ci sono righe, vai direttamente al punto 6 (registro) e termina.
 2. Per ogni fornitore: cerca sul web (WebSearch; WebFetch se funziona, altrimenti bastano i risultati della ricerca) ragione sociale esatta, indirizzo (via e numero), CAP, città, paese (codice a 2 lettere), numero IVA/UID (formato svizzero CHE-123.456.789), telefono, email generale, sito. Per le catene (es. stazioni di servizio, supermercati, autogrill) usa la filiale indicata dall'indirizzo già presente, se c'è; altrimenti la sede.
 3. Aggiorna la riga: update public.price_list_suppliers set company_name=..., address=..., zip=..., city=..., country=..., vat_number=..., phone=..., email=..., notes = notes || ' · Completato dall''agente il <data>: fonte <sito/registro>.', da_completare=false, completato_il=now() where id='<id>'; (compila solo i campi vuoti o chiaramente incompleti; quelli già pieni lasciali).
-   Se non trovi niente di affidabile, lascia da_completare=true e aggiungi a notes ' · Agente <data>: dati non trovati'.
-4. Per ogni fornitore trattato inserisci una segnalazione per la bacheca:
-   insert into public.modifiche_da_controllare (fonte, tipo, titolo, dettaglio, riferimento, chiave) values ('fornitori', 'completato', 'Fornitore completato: <nome>' (oppure 'Fornitore da completare a mano: <nome>'), '<riassunto breve dei dati trovati o di cosa manca>', '<id>', 'fornitori|<id>|<AAAA-MM-GG>') on conflict (chiave) do nothing;
-5. Riepilogo breve in italiano: quanti fornitori completati, quali da completare a mano e perché.
+   Se non trovi niente di affidabile, lascia da_completare=true e aggiungi a notes ' · Agente <data>: <cosa manca e cosa hai trovato di incerto, in breve>' (se non c'è niente di nuovo rispetto alle note: 'nessun nuovo dato affidabile').
+4. SOLO per i fornitori che hai completato in questo giro (da_completare passato a false) inserisci una segnalazione per la bacheca:
+   insert into public.modifiche_da_controllare (fonte, tipo, titolo, dettaglio, riferimento, chiave) values ('fornitori', 'completato', 'Fornitore completato: <nome>', '<riassunto breve dei dati trovati>', '<id>', 'fornitori|<id>|<AAAA-MM-GG>') on conflict (chiave) do nothing;
+   Per quelli NON completati non inserire NESSUNA segnalazione, con nessun titolo (regola di Giovanni del 15/12/2026: non li vuole nelle anomalie). Restano con da_completare=true, il motivo sta nelle notes (punto 3).
+5. Riepilogo breve in italiano: quanti fornitori completati e quali, quanti ancora incompleti e quali (solo numeri e nomi, anche abbreviati; i motivi stanno nelle notes).
 6. REGISTRO nel second brain (perché Giovanni veda il giro nell'app, schermata Agenti). Crea lo script:
   printf '#!/bin/bash\ncurl -s -m 90 -X POST https://vgurncqvgulldolhetyr.supabase.co/functions/v1/agente-sql -H "x-agente-token: <TOKEN>" -H "Content-Type: text/plain; charset=utf-8" --data-binary @"$1"\n' > /tmp/q.sh
   Scrivi in /tmp/r.sql (con il tool Write; apostrofi raddoppiati) e lancia bash /tmp/q.sh /tmp/r.sql:

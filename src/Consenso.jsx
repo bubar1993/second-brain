@@ -44,7 +44,7 @@ export default function Consenso() {
   if (giaCollegato) return (
     <div className="schermata consenso">
       <h1>App AI già collegata</h1>
-      <p>Questa app ({nomeRitorno(giaCollegato)}) ha già il permesso di <b>leggere</b> il tuo second brain e il gestionale G&C.</p>
+      <p>Questa app ({nomeRitorno(giaCollegato)}) ha già il permesso di <b>leggere</b> il tuo second brain e i gestionali G&C e Ceramex.</p>
       <p className="msg">Continua solo se hai appena premuto "Collega" in Claude o in Muse sul TUO telefono o PC. Se ti è arrivato un link da qualcuno: Annulla.</p>
       <div className="consenso-tasti">
         <button type="button" className="tasto-grande" onClick={() => { location.href = giaCollegato }}>Torna all'app</button>
@@ -72,8 +72,9 @@ export default function Consenso() {
       {dati && (
         <>
           <p><b>{dati.client?.name || 'Un programma'}</b> chiede di <b>leggere</b> il tuo second brain
-            (note, schede di ditte e persone, appuntamenti, promemoria, mail G&C e WhatsApp) e il gestionale G&C
-            (clienti, cantieri, offerte, fatture, pagamenti, ordini fornitore, costi e prezzi d'acquisto).</p>
+            (note, schede di ditte e persone, appuntamenti, promemoria, ordini Ceramex, mail G&C e WhatsApp), il gestionale G&C
+            (clienti, cantieri, offerte, fatture, pagamenti, ordini fornitore, costi e prezzi d'acquisto) e il gestionale Ceramex
+            (mail con i prezzi dati ai clienti, offerte, fatture e incassi, spese, conto economico con i salari).</p>
           <p className="nota-piccola">Codice del programma: {dati.client?.id || dati.client?.client_id || '?'}</p>
           <p className="nota-piccola">Solo lettura: non può scrivere, cambiare o cancellare niente. Puoi scollegarlo quando vuoi dalle impostazioni dell'app (Claude o Muse).</p>
           <p className="nota-piccola">Torna a: {fidato ? nomeRitorno(dati.redirect_uri) : dati.redirect_uri}</p>

@@ -165,6 +165,20 @@ async function leggiBlocco(client: ImapFlow, da: number, a: number, percorso: st
 }
 const errori = { n: 0, primo: '' }
 
+// A che punto è il giro: se si ferma, il registro dice dove e perché (16.12.2026: "Command failed" da solo non spiegava niente).
+// "fase" finisce nell'avviso (che passa da WhatsApp): mai il nome della cartella, che può contenere un cliente. Quello sta in dettagli.
+const punto = { fase: '', cartella: null as string | null }
+// Il motivo vero dato dal server. Mai err.executedCommand: è il comando mandato, non serve e può contenere dati di accesso.
+function motivo(e: unknown) {
+  const x = (e || {}) as { message?: string, code?: string, responseStatus?: string, serverResponseCode?: string,
+    responseText?: string, response?: unknown, authenticationFailed?: boolean }
+  let server = x.responseText || (typeof x.response === 'string' ? x.response : '')
+  if (punto.cartella) server = server.replaceAll(punto.cartella, '(cartella)')
+  const extra = [x.authenticationFailed && 'accesso rifiutato', x.responseStatus, x.serverResponseCode, x.code].filter(Boolean).join(' ')
+  return [punto.fase && `durante ${punto.fase}`, x.message || String(e), extra, server && `Hostpoint dice: ${server}`]
+    .filter(Boolean).join(' · ').replace(/\s+/g, ' ').slice(0, 500)
+}
+
 // Salva: se la mail c'era già (copiata dal gestionale) aggiorna i campi della casella e tiene cliente/cantiere/nota.
 async function salva(tutte: Record<string, unknown>[]) {
   // La stessa mail può stare due volte nella stessa cartella: una sola riga per message_id.
@@ -181,7 +195,8 @@ async function leggi() {
   const password = Deno.env.get('GC_MAIL_PASSWORD')
   if (!password) return { saltato: 'manca GC_MAIL_PASSWORD' }
   const inizio = Date.now()
-  const stati = new Map(((await rest('posta_stato?select=*')) as { cartella: string, uidvalidity: number, ultimo_uid: number, storico_uid: number | null }[])
+  Object.assign(punto, { fase: 'la preparazione', cartella: null })
+  const stati =new Map(((await rest('posta_stato?select=*')) as { cartella: string, uidvalidity: number, ultimo_uid: number, storico_uid: number | null }[])
     .map((s) => [s.cartella, s]))
 
   const client = new ImapFlow({
@@ -189,12 +204,14 @@ async function leggi() {
     auth: { user: Deno.env.get('GC_MAIL_USER') || IO, pass: password },
     logger: false, emitLogs: false, connectionTimeout: 20000, greetingTimeout: 15000, socketTimeout: 60000,
   })
+  punto.fase = 'l\'accesso alla casella'
   await client.connect()
-  const esito: Record<string, unknown> = { nuove: 0, vecchie: 0, cartelle_lette: 0, storico_da_finire: 0 }
+  const esito:Record<string, unknown> = { nuove: 0, vecchie: 0, cartelle_lette: 0, storico_da_finire: 0 }
   const tempo = () => Date.now() - inizio
   try {
     // Tutte le cartelle (Giovanni archivia per cliente e cantiere: Archive/CLIENTI/<cliente>/<O0…>),
     // tranne cestino, spam e bozze. STATUS dice subito se ci sono mail nuove, senza aprire la cartella.
+    punto.fase = 'l\'elenco delle cartelle'
     const cartelle = (await client.list({ statusQuery: { uidNext: true, uidValidity: true, messages: true } }))
       .filter((b) => b.status && !ESCLUSE.test(b.path) && !b.flags?.has('\\Noselect'))
     // Prima INBOX e Inviata, poi le altre.
@@ -207,7 +224,9 @@ async function leggi() {
 
     // 1) Mail nuove in tutte le cartelle.
     const daStorico: [typeof cartelle[number], Stato][] = []
+    punto.fase = 'la lettura delle mail nuove'
     for (const b of cartelle) {
+      punto.cartella = b.path
       const validity = Number(b.status!.uidValidity)
       const prossimo = Number(b.status!.uidNext) - 1
       let s = stati.get(b.path) as Stato | undefined
@@ -230,7 +249,9 @@ async function leggi() {
     }
 
     // 2) Storico, cartella per cartella, finché c'è tempo (un pezzo non finito si rilegge al giro dopo).
+    punto.fase = 'la lettura delle mail vecchie'
     for (const [b, s] of daStorico) {
+      punto.cartella = b.path
       if (tempo() > LIMITE_MS * 0.5) break
       await client.mailboxOpen(b.path, { readOnly: true })
       while (s.storico_uid && tempo() < LIMITE_MS * 0.5) {
@@ -246,6 +267,7 @@ async function leggi() {
   } finally {
     await client.logout().catch(() => client.close())
   }
+  Object.assign(punto, { fase: 'l\'ordine delle conversazioni', cartella: null })
   if (errori.n) esito.errori = { ...errori }
   esito.thread_allineati = await rpc('posta_allinea_thread')
   esito.bozze_annullate = await rpc('annulla_bozze_superate')
@@ -299,9 +321,11 @@ Deno.serve(async (req: Request) => {
     const dettagli = await leggi()
     esito = { ok: !('saltato' in dettagli), dettagli, errore: 'saltato' in dettagli ? String(dettagli.saltato) : null }
   } catch (e) {
-    esito = { ok: false, dettagli: null, errore: String((e as Error)?.message || e).slice(0, 500) }
+    esito = { ok: false, dettagli: punto.cartella ? { cartella: punto.cartella } : null, errore: motivo(e) }
   }
-  await rest('lavori_registro', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ lavoro: 'posta-gc', iniziata_il, ...esito }) })
-    .catch(() => {})
-  return new Response(JSON.stringify(esito), { status: esito.ok ? 200 : 500, headers: { 'Content-Type': 'application/json' } })
+  const registrato = await rest('lavori_registro', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ lavoro: 'posta-gc', iniziata_il, ...esito }) })
+    .then(() => true, () => false)
+  // Un giro non riuscito ma scritto nel registro risponde 200: lo segue il guardiano, che avvisa dopo 3 errori di fila.
+  // Con 500 scatterebbe prima l'avviso generico "http:errori" (2 errori in 30 minuti). Il 500 resta se il registro non si scrive.
+  return new Response(JSON.stringify(esito), { status: esito.ok || registrato ? 200 : 500, headers: { 'Content-Type': 'application/json' } })
 })

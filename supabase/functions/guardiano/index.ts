@@ -212,10 +212,25 @@ async function controllaBackupGc(adesso: number): Promise<Problema[]> {
 
 type UltimoGiro = { il: string, ok: boolean, errore: string | null }
 
-function controllaGiri(d: any, adesso: number): Problema[] {
+// Lettura di info@ (16.12.2026, ok di Giovanni): gira ogni 5 minuti e un rifiuto passeggero di Hostpoint non deve avvisare.
+// Guasto solo se gli ultimi 3 giri sono tutti non riusciti. Se il registro non si legge: null, e vale la regola
+// di prima (basta l'ultimo giro). Se invece non gira proprio, resta l'avviso "è fermo" dopo 30 minuti.
+const ERRORI_DI_FILA = 3
+async function postaErrataDiFila(): Promise<boolean | null> {
+  try {
+    const giri: { ok: boolean }[] = await conRiprova(() => rest(`lavori_registro?select=ok&lavoro=eq.posta-gc&order=iniziata_il.desc&limit=${ERRORI_DI_FILA}`))
+    return giri.length === ERRORI_DI_FILA && giri.every((g) => !g.ok)
+  } catch (e) {
+    console.error('posta-gc di fila', (e as Error).message)
+    return null
+  }
+}
+
+function controllaGiri(d: any, adesso: number, postaErrata: boolean | null): Problema[] {
   const out: Problema[] = []
   const giri: Record<string, UltimoGiro> = d.giri || {}
   const giroErrato = (lavoro: string, nome: string, g?: UltimoGiro) => {
+    if (lavoro === 'posta-gc' && postaErrata === false) return false
     if (g && !g.ok) out.push({ chiave: `giro:${lavoro}`, titolo: `${nome}: l'ultimo giro non è riuscito`, dettaglio: `${quando(g.il)}: ${g.errore || 'errore'}` })
     return !!(g && !g.ok)
   }
@@ -446,8 +461,8 @@ Deno.serve(async (req) => {
   try {
     const dati = await rest('rpc/guardiano_dati', { method: 'POST', body: '{}' })
     const adesso = Date.parse(dati.adesso)
-    const [app, db, ebics, backupGc, attese] = await Promise.all([controllaApp(), controllaGestionali(), controllaEbicsGc(adesso), controllaBackupGc(adesso), controllaAttese(adesso)])
-    problemi = [...app, ...db, ...ebics, ...backupGc, ...attese, ...controllaGiri(dati, adesso), ...controllaRichieste(dati, adesso), ...controllaPortinaio(dati, adesso), ...controllaCron(dati), ...controllaErrori(dati)]
+    const [app, db, ebics, backupGc, attese, postaErrata] = await Promise.all([controllaApp(), controllaGestionali(), controllaEbicsGc(adesso), controllaBackupGc(adesso), controllaAttese(adesso), postaErrataDiFila()])
+    problemi = [...app, ...db, ...ebics, ...backupGc, ...attese, ...controllaGiri(dati, adesso, postaErrata), ...controllaRichieste(dati, adesso), ...controllaPortinaio(dati, adesso), ...controllaCron(dati), ...controllaErrori(dati)]
   } catch (e) {
     // Il guardiano stesso non riesce a leggere: lo segno come guasto (se almeno scrivere funziona).
     problemi = [{ chiave: 'guardiano', titolo: 'Il guardiano non riesce a fare i controlli', dettaglio: (e as Error).message.slice(0, 300) }]
